@@ -101,7 +101,10 @@ async function executeTrade(broker, order) {
       body: JSON.stringify(order)
     });
     
-    const result = await response.json();
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return { success: false, error: result.message || `Broker rejected the order (${response.status})`, status: response.status };
+    }
     return { success: true, orderId: result.orderId, data: result };
   } catch (e) {
     return { success: false, error: e.message };
@@ -187,7 +190,8 @@ app.post('/api/trade/execute', async (c) => {
     return c.json({ success: false, error: 'Invalid JSON request body' }, 400);
   }
   const { broker, symbol, action, qty, orderType = 'MARKET', price } = body;
-  const maxQty = Math.min(100, Math.max(1, Number.parseInt(process.env.MAX_ORDER_QTY || '1', 10)));
+  const configuredMaxQty = Number.parseInt(process.env.MAX_ORDER_QTY || '1', 10);
+  const maxQty = Number.isFinite(configuredMaxQty) ? Math.min(100, Math.max(1, configuredMaxQty)) : 1;
 
   if (!['upstox', 'shoonya'].includes(broker)) {
     return c.json({ success: false, error: 'This execution route only supports qualified Upstox or Shoonya adapters. Dhan must use its dedicated adapter.' }, 400);
