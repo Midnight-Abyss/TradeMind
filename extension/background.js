@@ -1,6 +1,5 @@
 // TradeMind AI - Background Service Worker
 const API = 'https://morningstar.zo.space/api';
-const DHAN_TOKEN = '[REDACTED — LOAD FROM SECRET MANAGER]';
 
 let cache = { signals: [], accuracy: null, lastFetch: 0 };
 
