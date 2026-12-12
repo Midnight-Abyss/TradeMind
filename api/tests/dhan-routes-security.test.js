@@ -81,7 +81,7 @@ test("Dhan routes reject invalid application bearer tokens", async () => {
 });
 
 test("Dhan routes require server-side broker credentials", async () => {
-  await withEnv({ TRADEMIND_API_TOKEN: "app-secret" }, async () => {
+  await withEnv({ TRADEMIND_API_TOKEN: "app-secret", MAX_ORDER_QTY: "5" }, async () => {
     const response = await orderRequest();
     assert.equal(response.status, 503);
   });
@@ -195,10 +195,18 @@ test("Dhan order modification enforces quantity limits and cannot override path 
       assert.equal(invalid.status, 400);
       assert.equal(calls.length, 0);
 
-      const valid = await app.request("/api/dhan/orders/12345", {
+      const tampered = await app.request("/api/dhan/orders/12345", {
         method: "PUT",
         headers: { Authorization: "Bearer app-secret", "Content-Type": "application/json" },
         body: JSON.stringify({ orderId: "99999", quantity: 2 })
+      });
+      assert.equal(tampered.status, 400);
+      assert.equal(calls.length, 0);
+
+      const valid = await app.request("/api/dhan/orders/12345", {
+        method: "PUT",
+        headers: { Authorization: "Bearer app-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ quantity: 2 })
       });
       assert.equal(valid.status, 200);
       assert.equal(calls[0].url, "https://sandbox.dhan.co/v2/orders");
