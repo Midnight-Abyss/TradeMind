@@ -116,7 +116,9 @@
 - **Credentials**: server-side environment/secret manager only; never pass broker tokens from a browser.
 - **Application auth**: all Dhan routes require the TradeMind bearer token.
 - **Live gate**: requires `TRADE_EXECUTION_ENABLED=true`, `TRADE_EXECUTION_MODE=live`, `TRADEMIND_ENABLE_LIVE_TRADING=true`, and the exact `TRADEMIND_LIVE_TRADING_ACK=I_UNDERSTAND_LIVE_ORDERS` acknowledgement.
-- **Order limit**: `MAX_ORDER_QTY` defaults to one unit; configured values are capped at 100.
+- **Order limits**: `MAX_ORDER_QTY` defaults to one unit; `MAX_ORDER_NOTIONAL` defaults to 5,000 account-currency units.
+- **Live order type**: LIMIT only until a trusted market-price exposure check exists; market orders fail closed.
+- **Kill switch**: set `TRADE_KILL_SWITCH=true` to block new orders and modifications.
 
 ### Dhan endpoint coverage
 - `GET /v2/profile` - User profile ✅
