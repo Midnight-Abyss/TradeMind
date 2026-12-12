@@ -55,7 +55,7 @@ test("Dhan adapter forces sandbox when explicit live gates are absent", async ()
     assert.equal(adapter.isSandbox, true);
     assert.equal(adapter.config.baseUrl, "https://sandbox.dhan.co");
     await withFetch(async (calls) => {
-      await adapter.placeOrder({ securityId: "2885", quantity: 1, side: "BUY" });
+      await adapter.placeOrder({ securityId: "2885", quantity: 1, side: "BUY", orderType: "LIMIT", price: 100 });
       assert.equal(calls[0].url, "https://sandbox.dhan.co/v2/orders");
     });
   });
