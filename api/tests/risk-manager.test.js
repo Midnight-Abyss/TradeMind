@@ -38,7 +38,7 @@ test("live limit orders are bounded by configured notional", () => {
 });
 
 test("invalid notional configuration falls back to conservative default", () => {
-  const env = { MAX_ORDER_NOTIONAL: "-1" };
+  const env = { MAX_ORDER_NOTIONAL: "-1", MAX_ORDER_QTY: "5" };
   assert.equal(getRiskLimits(env).maxOrderNotional, 5000);
   assert.match(
     validateOrderRisk({ quantity: 2, price: 3000, orderType: "LIMIT" }, { live: true, env }),
