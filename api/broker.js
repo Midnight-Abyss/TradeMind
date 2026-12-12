@@ -5,7 +5,7 @@ import { DhanAdapter } from './dhan-adapter.js';
 
 // ============ DHAN ADAPTER (LIVE TRADING!) ============
 export class DhanBroker {
-  constructor(clientId, accessToken, isSandbox = false) {
+  constructor(clientId, accessToken, isSandbox = true) {
     this.adapter = new DhanAdapter(clientId, accessToken, isSandbox);
     this.name = "Dhan";
     this.type = isSandbox ? "Dhan Sandbox" : "Dhan Live";
