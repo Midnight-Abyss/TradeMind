@@ -10,7 +10,7 @@ Working: `/api/chat`, `/api/market/quotes`, `/api/backtest/accuracy`, `/api/dhan
 
 ### Dhan Broker - CONNECTED (Sandbox)
 - Client ID: 2604172391
-- Token: eyJhbGci... (expires 17/05/2026)
+- Token : [REDACTED — REVOKE AND ROTATE]
 - Working endpoints: Profile, Orders, Positions, Holdings
 - Last order placed: 712604172013 (INFY BUY 5 shares) ✅
 
