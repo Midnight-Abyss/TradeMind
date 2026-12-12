@@ -1,15 +1,15 @@
 // TradeMind AI - Broker Integration Layer
-// Supports: Dhan (LIVE!), Upstox, Shoonya/Finvasia, Angel One
+// Supports: Dhan (sandbox-first), Upstox, Shoonya/Finvasia, Angel One
 
 import { DhanAdapter } from './dhan-adapter.js';
 import { validateOrderRisk } from './risk-manager.js';
 
-// ============ DHAN ADAPTER (LIVE TRADING!) ============
+// ============ DHAN ADAPTER (SANDBOX-FIRST) ============
 export class DhanBroker {
   constructor(clientId, accessToken, isSandbox = true) {
     this.adapter = new DhanAdapter(clientId, accessToken, isSandbox);
     this.name = "Dhan";
-    this.type = isSandbox ? "Dhan Sandbox" : "Dhan Live";
+    this.type = this.adapter.isSandbox ? "Dhan Sandbox" : "Dhan Live";
   }
 
   async getProfile() {
@@ -95,9 +95,10 @@ class ExecutionEngine {
     }
 
     // The shared risk gate runs before sizing and again on the final quantity.
-    // Only a broker that explicitly exposes its Dhan adapter mode is treated
-    // as live here; each other adapter must enforce its own final boundary.
-    const live = broker?.adapter?.isSandbox === false;
+    // Treat an unknown broker as live unless it explicitly declares sandbox
+    // mode. This prevents unclassified adapters from bypassing live limits.
+    const explicitlySandbox = broker?.isSandbox === true || broker?.adapter?.isSandbox === true;
+    const live = !explicitlySandbox;
     const initialRiskError = validateOrderRisk(
       { quantity: signal.quantity, price: signal.price, orderType: signal.orderType || 'MARKET' },
       { live }
@@ -154,4 +155,4 @@ class ExecutionEngine {
   }
 }
 
-export { DhanBroker, ExecutionEngine };
+export { ExecutionEngine };
