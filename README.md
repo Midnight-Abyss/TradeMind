@@ -111,13 +111,14 @@
 
 ## Dhan Broker Integration
 
-### Sandbox API
-- **Base URL**: `https://sandbox.dhan.co`
-- **Auth**: `access-token` header
-- **Client ID**: `2604172391`
-- **Token** : [REDACTED — REVOKE AND ROTATE]
+### Broker API safety
+- **Default mode**: Dhan sandbox; live routing is disabled unless explicitly enabled.
+- **Credentials**: server-side environment/secret manager only; never pass broker tokens from a browser.
+- **Application auth**: all Dhan routes require the TradeMind bearer token.
+- **Live gate**: requires `TRADE_EXECUTION_ENABLED=true`, `TRADE_EXECUTION_MODE=live`, `TRADEMIND_ENABLE_LIVE_TRADING=true`, and the exact `TRADEMIND_LIVE_TRADING_ACK=I_UNDERSTAND_LIVE_ORDERS` acknowledgement.
+- **Order limit**: `MAX_ORDER_QTY` defaults to one unit; configured values are capped at 100.
 
-### Working Endpoints
+### Dhan endpoint coverage
 - `GET /v2/profile` - User profile ✅
 - `POST /v2/orders` - Place order ✅
 - `GET /v2/orders` - Order book ✅
@@ -185,10 +186,10 @@
 
 ## Next Steps for Monday
 
-1. **Live Trading Setup**
-   - Transfer from sandbox to live Dhan API
-   - Add API keys to Zo secrets
-   - Enable paper trading first
+1. **Execution safety**
+   - Keep sandbox as the default
+   - Rotate any broker credential that was previously committed or shared
+   - Do not enable live orders until durable risk limits, order reconciliation and manual approval are implemented and reviewed
 
 2. **Accuracy Improvements**
    - Focus on Options strategies (higher win rate)
@@ -212,15 +213,9 @@
 3. **Sandbox Execution** - Real trades require live API
 4. **Vector DB Memory** - In-memory only, resets on restart
 
-## Tips for 85%+ Accuracy
+## Strategy evaluation requirements
 
-To reach 85% win rate, combine these:
-1. **Options Iron Condors** (sell premium, 75-85% win rate)
-2. **Index Arbitrage** (NIFTY spot vs futures, low risk)
-3. **Event-based** (before earnings/AGM, high accuracy)
-4. **Market Making** (bid-ask capture, requires liquidity)
-
-Current realistic target: **55-65%** with good R:R ratio (1:1.5+)
+Do not treat a target win rate as evidence of edge. Evaluate strategies using out-of-sample and walk-forward tests, realistic fees and slippage, maximum drawdown, exposure, tail risk and comparison with passive baselines. Options and leveraged strategies require explicit margin and loss-limit modelling.
 
 
 ## Engineering roadmap
