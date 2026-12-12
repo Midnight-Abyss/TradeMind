@@ -175,3 +175,32 @@ test("Dhan order cancellation remains sandboxed by default", async () => {
     });
   });
 });
+
+
+test("Dhan order modification enforces quantity limits and cannot override path order ID", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "app-secret",
+    DHAN_CLIENT_ID: "server-client",
+    DHAN_ACCESS_TOKEN: "server-broker-secret",
+    MAX_ORDER_QTY: "2"
+  }, async () => {
+    await withFetch(async (calls) => {
+      const invalid = await app.request("/api/dhan/orders/12345", {
+        method: "PUT",
+        headers: { Authorization: "Bearer app-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ quantity: 3 })
+      });
+      assert.equal(invalid.status, 400);
+      assert.equal(calls.length, 0);
+
+      const valid = await app.request("/api/dhan/orders/12345", {
+        method: "PUT",
+        headers: { Authorization: "Bearer app-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: "99999", quantity: 2 })
+      });
+      assert.equal(valid.status, 200);
+      assert.equal(calls[0].url, "https://sandbox.dhan.co/v2/orders");
+      assert.equal(JSON.parse(calls[0].options.body).orderId, "12345");
+    });
+  });
+});
