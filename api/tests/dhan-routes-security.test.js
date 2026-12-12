@@ -1,0 +1,177 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import app from "../dhan-routes.js";
+
+const ENV_KEYS = [
+  "TRADEMIND_API_TOKEN",
+  "DHAN_CLIENT_ID",
+  "DHAN_ACCESS_TOKEN",
+  "TRADE_EXECUTION_ENABLED",
+  "TRADE_EXECUTION_MODE",
+  "TRADEMIND_ENABLE_LIVE_TRADING",
+  "TRADEMIND_LIVE_TRADING_ACK",
+  "MAX_ORDER_QTY"
+];
+
+async function withEnv(values, callback) {
+  const previous = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+  for (const key of ENV_KEYS) {
+    if (Object.hasOwn(values, key)) process.env[key] = values[key];
+    else delete process.env[key];
+  }
+  try {
+    return await callback();
+  } finally {
+    for (const key of ENV_KEYS) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+}
+
+async function withFetch(callback) {
+  const previous = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    return new Response(JSON.stringify({ orderId: "12345", status: "OK" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+  try {
+    return await callback(calls);
+  } finally {
+    globalThis.fetch = previous;
+  }
+}
+
+const orderBody = {
+  exchange: "NSE",
+  symbolToken: "2885",
+  transactionType: "BUY",
+  quantity: 2,
+  orderType: "MARKET",
+  productType: "CNC"
+};
+
+const orderRequest = (authorization = "Bearer app-secret", body = orderBody, headers = {}) =>
+  app.request("/api/dhan/orders", {
+    method: "POST",
+    headers: {
+      Authorization: authorization,
+      "Content-Type": "application/json",
+      ...headers
+    },
+    body: JSON.stringify(body)
+  });
+
+test("Dhan routes fail closed when application authentication is not configured", async () => {
+  await withEnv({}, async () => {
+    const response = await orderRequest();
+    assert.equal(response.status, 503);
+  });
+});
+
+test("Dhan routes reject invalid application bearer tokens", async () => {
+  await withEnv({ TRADEMIND_API_TOKEN: "app-secret" }, async () => {
+    const response = await orderRequest("Bearer wrong");
+    assert.equal(response.status, 401);
+  });
+});
+
+test("Dhan routes require server-side broker credentials", async () => {
+  await withEnv({ TRADEMIND_API_TOKEN: "app-secret" }, async () => {
+    const response = await orderRequest();
+    assert.equal(response.status, 503);
+  });
+});
+
+test("Dhan order defaults to sandbox and ignores client-supplied broker credentials", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "app-secret",
+    DHAN_CLIENT_ID: "server-client",
+    DHAN_ACCESS_TOKEN: "server-broker-secret",
+    MAX_ORDER_QTY: "5"
+  }, async () => {
+    await withFetch(async (calls) => {
+      const response = await orderRequest("Bearer app-secret", orderBody, {
+        dhanClientId: "attacker-client",
+        "access-token": "attacker-token"
+      });
+      assert.equal(response.status, 200);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, "https://sandbox.dhan.co/v2/orders");
+      assert.equal(calls[0].options.headers.dhanClientId, "server-client");
+      assert.equal(calls[0].options.headers["access-token"], "server-broker-secret");
+    });
+  });
+});
+
+test("Dhan live order routing requires all explicit live gates", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "app-secret",
+    DHAN_CLIENT_ID: "server-client",
+    DHAN_ACCESS_TOKEN: "server-broker-secret",
+    TRADE_EXECUTION_ENABLED: "true",
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS"
+  }, async () => {
+    await withFetch(async (calls) => {
+      const response = await orderRequest();
+      assert.equal(response.status, 200);
+      assert.equal(calls[0].url, "https://api.dhan.co/v2/orders");
+    });
+  });
+});
+
+test("Dhan route remains sandboxed when any live acknowledgement is missing", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "app-secret",
+    DHAN_CLIENT_ID: "server-client",
+    DHAN_ACCESS_TOKEN: "server-broker-secret",
+    TRADE_EXECUTION_ENABLED: "true",
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true"
+  }, async () => {
+    await withFetch(async (calls) => {
+      const response = await orderRequest();
+      assert.equal(response.status, 200);
+      assert.equal(calls[0].url, "https://sandbox.dhan.co/v2/orders");
+    });
+  });
+});
+
+test("Dhan order quantity is bounded before contacting the broker", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "app-secret",
+    DHAN_CLIENT_ID: "server-client",
+    DHAN_ACCESS_TOKEN: "server-broker-secret",
+    MAX_ORDER_QTY: "1"
+  }, async () => {
+    await withFetch(async (calls) => {
+      const response = await orderRequest("Bearer app-secret", { ...orderBody, quantity: 2 });
+      assert.equal(response.status, 400);
+      assert.equal(calls.length, 0);
+    });
+  });
+});
+
+test("Dhan order cancellation remains sandboxed by default", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "app-secret",
+    DHAN_CLIENT_ID: "server-client",
+    DHAN_ACCESS_TOKEN: "server-broker-secret"
+  }, async () => {
+    await withFetch(async (calls) => {
+      const response = await app.request("/api/dhan/orders/12345", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer app-secret" }
+      });
+      assert.equal(response.status, 200);
+      assert.equal(calls[0].url, "https://sandbox.dhan.co/v2/orders/12345");
+      assert.equal(calls[0].options.method, "DELETE");
+    });
+  });
+});
