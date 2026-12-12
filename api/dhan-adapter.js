@@ -135,7 +135,7 @@ export class DhanAdapter {
     if (!liveTradingEnabled()) {
       return { error: "Live order cancellation is disabled", code: "LIVE_TRADING_DISABLED" };
     }
-    if (typeof orderId !== "string" || !/^\\d{1,32}$/.test(orderId)) {
+    if (typeof orderId !== "string" || !/^\d{1,32}$/.test(orderId)) {
       return { error: "Invalid order ID", code: "INVALID_ORDER_ID" };
     }
     try {
