@@ -1,4 +1,5 @@
 // TradeMind AI - Dhan Broker Adapter
+import { validateOrderRisk } from "./risk-manager.js";
 // Supports both Live (api.dhan.co) and Sandbox (sandbox.dhan.co) trading
 
 const LIVE_ACK = "I_UNDERSTAND_LIVE_ORDERS";
@@ -84,6 +85,17 @@ export class DhanAdapter {
 
   // Place order
   async placeOrder(params) {
+    const riskError = validateOrderRisk(
+      {
+        quantity: params.quantity,
+        price: params.price === undefined ? undefined : Number(params.price),
+        orderType: params.orderType || "MARKET"
+      },
+      { live: !this.isSandbox }
+    );
+    if (riskError) {
+      return { error: riskError, code: "RISK_REJECTED" };
+    }
     if (!this.isSandbox && !liveTradingEnabled()) {
       return {
         error: 'Live order blocked. Use sandbox by default; explicitly enable live trading and provide the acknowledgement to proceed.',
