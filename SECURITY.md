@@ -27,5 +27,6 @@ This project is a software prototype, not a recommendation to trade. Live execut
 
 - Dhan defaults to sandbox routing. The standalone Dhan router requires `TRADEMIND_API_TOKEN` and server-side `DHAN_CLIENT_ID` / `DHAN_ACCESS_TOKEN`; client-supplied broker credentials are ignored.
 - Live order placement, modification and cancellation require all four settings: `TRADE_EXECUTION_ENABLED=true`, `TRADE_EXECUTION_MODE=live`, `TRADEMIND_ENABLE_LIVE_TRADING=true`, and `TRADEMIND_LIVE_TRADING_ACK=I_UNDERSTAND_LIVE_ORDERS`.
-- `MAX_ORDER_QTY` defaults to one and is capped at 100. This is not a substitute for portfolio exposure, notional, daily-loss and broker reconciliation controls; those remain P1 work.
+- `MAX_ORDER_QTY` defaults to one and is capped at 100; `MAX_ORDER_NOTIONAL` defaults to 5,000 account-currency units. Live orders must be LIMIT orders with a positive limit price until trusted market-price exposure checks exist.
+- `TRADE_KILL_SWITCH=true` blocks new orders and modifications. Per-position, daily-loss, open-order and instrument exposure limits plus broker reconciliation remain P1 work.
 - CI must never enable live execution or send orders to a broker.
