@@ -4,6 +4,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { timingSafeEqual } from 'node:crypto';
+import { validateOrderRisk } from './risk-manager.js';
 
 const app = new Hono();
 const allowedOrigins = new Set(
@@ -214,6 +215,10 @@ app.post('/api/trade/execute', async (c) => {
   }
   if (!['MARKET', 'LIMIT'].includes(orderType) || (orderType === 'LIMIT' && (!Number.isFinite(price) || price <= 0))) {
     return c.json({ success: false, error: 'Invalid order type or limit price' }, 400);
+  }
+  const riskError = validateOrderRisk({ quantity: qty, price, orderType }, { live: true });
+  if (riskError) {
+    return c.json({ success: false, error: riskError }, 403);
   }
 
   const result = await executeTrade(broker, { symbol, action, qty, orderType, price });
