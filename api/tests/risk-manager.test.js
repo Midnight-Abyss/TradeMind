@@ -37,13 +37,15 @@ test("live limit orders are bounded by configured notional", () => {
   );
 });
 
-test("invalid notional configuration falls back to conservative default", () => {
-  const env = { MAX_ORDER_NOTIONAL: "-1", MAX_ORDER_QTY: "5" };
-  assert.equal(getRiskLimits(env).maxOrderNotional, 5000);
-  assert.match(
-    validateOrderRisk({ quantity: 2, price: 3000, orderType: "LIMIT" }, { live: true, env }),
-    /notional exceeds/
-  );
+test("invalid notional configuration blocks live orders instead of raising the limit", () => {
+  for (const value of ["-1", "NaN", "Infinity", "0", ""]) {
+    const env = { MAX_ORDER_NOTIONAL: value, MAX_ORDER_QTY: "5" };
+    assert.equal(getRiskLimits(env).maxOrderNotional, 0);
+    assert.match(
+      validateOrderRisk({ quantity: 1, price: 100, orderType: "LIMIT" }, { live: true, env }),
+      /maximum order notional must be a positive finite value/
+    );
+  }
 });
 
 
