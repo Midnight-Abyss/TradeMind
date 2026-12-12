@@ -37,3 +37,12 @@ Work on sandbox and test infrastructure while live-risk features are blocked. Co
 
 ## Exit criteria
 No default live orders, no secrets in source, deterministic paper replay, risk limits enforced at the final order boundary, and reconciliation evidence for every order.
+
+
+## Completed implementation slice — execution-engine risk gate
+
+- [x] Apply the shared kill-switch and quantity cap inside `ExecutionEngine`, not only at the Dhan adapter boundary.
+- [x] Apply live LIMIT-only and notional checks when the engine is given an explicitly live Dhan adapter.
+- [x] Reject invalid capital and price inputs before order submission.
+- [x] Size orders using a copied intent object so the caller's signal is not mutated.
+- [ ] Persist order intents and daily risk state; this slice remains an in-process control and is not a durable risk ledger.

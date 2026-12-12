@@ -45,3 +45,96 @@ test("invalid notional configuration falls back to conservative default", () => 
     /notional exceeds/
   );
 });
+
+
+test("ExecutionEngine applies the shared kill switch before broker calls", async () => {
+  const { ExecutionEngine } = await import("../broker.js");
+  const previous = process.env.TRADE_KILL_SWITCH;
+  process.env.TRADE_KILL_SWITCH = "true";
+  const calls = [];
+  try {
+    const engine = new ExecutionEngine();
+    const result = await engine.execute(
+      { symbol: "TEST", action: "BUY", quantity: 1, price: 100, orderType: "LIMIT" },
+      { placeOrder: async (order) => calls.push(order) },
+      10000
+    );
+    assert.match(result.reason, /kill switch/i);
+    assert.equal(calls.length, 0);
+  } finally {
+    if (previous === undefined) delete process.env.TRADE_KILL_SWITCH;
+    else process.env.TRADE_KILL_SWITCH = previous;
+  }
+});
+
+test("ExecutionEngine rejects oversized quantities without reaching the broker", async () => {
+  const { ExecutionEngine } = await import("../broker.js");
+  const previous = process.env.MAX_ORDER_QTY;
+  process.env.MAX_ORDER_QTY = "1";
+  const calls = [];
+  try {
+    const engine = new ExecutionEngine();
+    const result = await engine.execute(
+      { symbol: "TEST", action: "BUY", quantity: 2, price: 100, orderType: "LIMIT" },
+      { placeOrder: async (order) => calls.push(order) },
+      10000
+    );
+    assert.match(result.reason, /Quantity must be between/);
+    assert.equal(calls.length, 0);
+  } finally {
+    if (previous === undefined) delete process.env.MAX_ORDER_QTY;
+    else process.env.MAX_ORDER_QTY = previous;
+  }
+});
+
+test("ExecutionEngine does not mutate the caller signal when sizing a position", async () => {
+  const { ExecutionEngine } = await import("../broker.js");
+  const previous = process.env.MAX_ORDER_QTY;
+  process.env.MAX_ORDER_QTY = "100";
+  try {
+    const engine = new ExecutionEngine();
+    const signal = { symbol: "TEST", action: "BUY", quantity: 100, price: 1, orderType: "LIMIT" };
+    let submitted;
+    const result = await engine.execute(
+      signal,
+      { placeOrder: async (order) => { submitted = order; return { orderId: "paper-1" }; } },
+      1000
+    );
+    assert.equal(result.success, true);
+    assert.equal(signal.quantity, 100);
+    assert.equal(submitted.quantity, 20);
+    assert.equal(engine.positions.get("TEST").quantity, 20);
+  } finally {
+    if (previous === undefined) delete process.env.MAX_ORDER_QTY;
+    else process.env.MAX_ORDER_QTY = previous;
+  }
+});
+
+test("ExecutionEngine rejects unbounded market orders on an explicitly live adapter", async () => {
+  const { ExecutionEngine } = await import("../broker.js");
+  const calls = [];
+  const engine = new ExecutionEngine();
+  const result = await engine.execute(
+    { symbol: "TEST", action: "BUY", quantity: 1, price: 100, orderType: "MARKET" },
+    { adapter: { isSandbox: false }, placeOrder: async (order) => calls.push(order) },
+    10000
+  );
+  assert.match(result.reason, /restricted to LIMIT/i);
+  assert.equal(calls.length, 0);
+});
+
+test("ExecutionEngine rejects invalid capital and price before broker calls", async () => {
+  const { ExecutionEngine } = await import("../broker.js");
+  const calls = [];
+  const engine = new ExecutionEngine();
+  const broker = { placeOrder: async (order) => calls.push(order) };
+  const badCapital = await engine.execute(
+    { symbol: "TEST", action: "BUY", quantity: 1, price: 10, orderType: "LIMIT" }, broker, 0
+  );
+  const badPrice = await engine.execute(
+    { symbol: "TEST", action: "BUY", quantity: 1, price: 0, orderType: "LIMIT" }, broker, 1000
+  );
+  assert.match(badCapital.reason, /capital/i);
+  assert.match(badPrice.reason, /price/i);
+  assert.equal(calls.length, 0);
+});

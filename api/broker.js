@@ -2,6 +2,7 @@
 // Supports: Dhan (LIVE!), Upstox, Shoonya/Finvasia, Angel One
 
 import { DhanAdapter } from './dhan-adapter.js';
+import { validateOrderRisk } from './risk-manager.js';
 
 // ============ DHAN ADAPTER (LIVE TRADING!) ============
 export class DhanBroker {
@@ -86,31 +87,57 @@ class ExecutionEngine {
   }
 
   async execute(signal, broker, capital) {
-    // Risk checks
+    if (!Number.isFinite(capital) || capital <= 0) {
+      return { rejected: true, reason: 'A positive finite capital value is required' };
+    }
+    if (!Number.isFinite(signal.price) || signal.price <= 0) {
+      return { rejected: true, reason: 'A positive finite order price is required' };
+    }
+
+    // The shared risk gate runs before sizing and again on the final quantity.
+    // Only a broker that explicitly exposes its Dhan adapter mode is treated
+    // as live here; each other adapter must enforce its own final boundary.
+    const live = broker?.adapter?.isSandbox === false;
+    const initialRiskError = validateOrderRisk(
+      { quantity: signal.quantity, price: signal.price, orderType: signal.orderType || 'MARKET' },
+      { live }
+    );
+    if (initialRiskError) return { rejected: true, reason: initialRiskError };
+
     if (this.dailyPnL < -capital * this.maxDailyLoss) {
       return { rejected: true, reason: 'Daily loss limit reached' };
     }
 
-    const positionValue = signal.price * signal.quantity;
+    let quantity = signal.quantity;
+    const positionValue = signal.price * quantity;
     if (positionValue > capital * this.maxPositionSize) {
-      signal.quantity = this.calculatePositionSize(capital, signal.price);
+      quantity = this.calculatePositionSize(capital, signal.price);
+    }
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      return { rejected: true, reason: 'Risk-based position size is below one unit' };
     }
 
-    // Place order
+    const finalRiskError = validateOrderRisk(
+      { quantity, price: signal.price, orderType: signal.orderType || 'MARKET' },
+      { live }
+    );
+    if (finalRiskError) return { rejected: true, reason: finalRiskError };
+
+    const orderIntent = { ...signal, quantity };
     try {
       const order = await broker.placeOrder({
-        symbol: signal.symbol,
-        side: signal.action === 'BUY' ? 'BUY' : 'SELL',
-        type: signal.orderType || 'MARKET',
-        quantity: signal.quantity,
-        productType: signal.productType || 'CNC',
-        price: signal.price,
-        triggerPrice: signal.stopLoss,
-        exchange: signal.exchange || 'NSE'
+        symbol: orderIntent.symbol,
+        side: orderIntent.action === 'BUY' ? 'BUY' : 'SELL',
+        type: orderIntent.orderType || 'MARKET',
+        quantity: orderIntent.quantity,
+        productType: orderIntent.productType || 'CNC',
+        price: orderIntent.price,
+        triggerPrice: orderIntent.stopLoss,
+        exchange: orderIntent.exchange || 'NSE'
       });
 
-      this.positions.set(signal.symbol, {
-        ...signal,
+      this.positions.set(orderIntent.symbol, {
+        ...orderIntent,
         orderId: order.orderId,
         timestamp: Date.now()
       });
