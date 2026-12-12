@@ -120,7 +120,7 @@ test("Dhan live order routing requires all explicit live gates", async () => {
     MAX_ORDER_QTY: "5"
   }, async () => {
     await withFetch(async (calls) => {
-      const response = await orderRequest();
+      const response = await orderRequest("Bearer app-secret", { ...orderBody, orderType: "LIMIT", price: 100 });
       assert.equal(response.status, 200);
       assert.equal(calls[0].url, "https://api.dhan.co/v2/orders");
     });
