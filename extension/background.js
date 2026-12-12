@@ -1,6 +1,6 @@
 // TradeMind AI - Background Service Worker
 const API = 'https://morningstar.zo.space/api';
-const DHAN_TOKEN = 'eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbkNvbnN1bWVyVHlwZSI6IlNFTEYiLCJwYXJ0bmVySWQiOiIiLCJkaGFuQ2xpZW50SWQiOiIyNjA0MTcyMzkxIiwid2ViaG9va1VybCI6IiIsImlzcyI6ImRoYW4iLCJleHAiOjE3Nzg5OTA0MTZ9.z8f_JNrHuX0vFyCSTikbQf7zdoHWhzDPxL5VHQNn0eiJKKQWUNdxUtasmf-hfE5ouwEPTEBf4UoT-Q1gDI-x-w';
+const DHAN_TOKEN = '[REDACTED — LOAD FROM SECRET MANAGER]';
 
 let cache = { signals: [], accuracy: null, lastFetch: 0 };
 
