@@ -1,0 +1,49 @@
+// Deterministic pre-trade risk gate shared by broker adapters and HTTP routes.
+
+function configuredMaxQuantity(env) {
+  const parsed = Number.parseInt(env.MAX_ORDER_QTY || "1", 10);
+  return Number.isSafeInteger(parsed) ? Math.min(100, Math.max(1, parsed)) : 1;
+}
+
+function configuredMaxNotional(env) {
+  const parsed = Number(env.MAX_ORDER_NOTIONAL || "5000");
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 5000;
+}
+
+export function getRiskLimits(env = process.env) {
+  return {
+    killSwitch: env.TRADE_KILL_SWITCH === "true",
+    maxOrderQuantity: configuredMaxQuantity(env),
+    maxOrderNotional: configuredMaxNotional(env)
+  };
+}
+
+export function validateOrderRisk(
+  { quantity, price, orderType = "MARKET" },
+  { live = false, env = process.env } = {}
+) {
+  const limits = getRiskLimits(env);
+
+  if (limits.killSwitch) return "Trading kill switch is active";
+  if (quantity !== undefined &&
+      (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > limits.maxOrderQuantity)) {
+    return `Quantity must be between 1 and ${limits.maxOrderQuantity}`;
+  }
+
+  if (!live) return null;
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    return "Live order quantity is required";
+  }
+  if (orderType !== "LIMIT") {
+    return "Live execution is restricted to LIMIT orders until market-price exposure checks are available";
+  }
+  if (!Number.isFinite(price) || price <= 0) {
+    return "Live LIMIT orders require a positive limit price";
+  }
+
+  const notional = quantity * price;
+  if (!Number.isFinite(notional) || notional > limits.maxOrderNotional) {
+    return `Order notional exceeds the configured limit of ${limits.maxOrderNotional}`;
+  }
+  return null;
+}
