@@ -185,9 +185,31 @@ app.put("/api/dhan/orders/:orderId", async (c) => {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return c.json({ error: "Invalid modification body" }, 400);
   }
+  const allowedFields = new Set(["quantity", "orderType", "productType", "price", "triggerPrice", "disclosedQuantity"]);
+  if (Object.keys(body).length === 0 || Object.keys(body).some((key) => !allowedFields.has(key))) {
+    return c.json({ error: "Unsupported order modification field" }, 400);
+  }
+  if (body.quantity !== undefined &&
+      (!Number.isSafeInteger(body.quantity) || body.quantity < 1 || body.quantity > configuredMaxOrderQty())) {
+    return c.json({ error: `Quantity must be between 1 and ${configuredMaxOrderQty()}` }, 400);
+  }
+  if (body.orderType !== undefined &&
+      !["MARKET", "LIMIT", "STOP_LOSS", "STOP_LOSS_MARKET"].includes(body.orderType)) {
+    return c.json({ error: "Invalid order type" }, 400);
+  }
+  if (body.productType !== undefined &&
+      !["CNC", "INTRADAY", "MARGIN", "CO", "BO", "MTF"].includes(body.productType)) {
+    return c.json({ error: "Invalid product type" }, 400);
+  }
+  if (body.price !== undefined && (!Number.isFinite(body.price) || body.price < 0)) {
+    return c.json({ error: "Invalid order price" }, 400);
+  }
+  if (body.triggerPrice !== undefined && (!Number.isFinite(body.triggerPrice) || body.triggerPrice < 0)) {
+    return c.json({ error: "Invalid trigger price" }, 400);
+  }
   return proxyDhan(c, "/v2/orders", {
     method: "PUT",
-    body: JSON.stringify({ orderId, ...body })
+    body: JSON.stringify({ ...body, orderId })
   });
 });
 app.delete("/api/dhan/orders/:orderId", (c) => {
