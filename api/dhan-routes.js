@@ -4,6 +4,7 @@
 
 import { timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
+import { validateOrderRisk } from "./risk-manager.js";
 
 const app = new Hono();
 const LIVE_BASE = "https://api.dhan.co";
@@ -155,6 +156,11 @@ app.post("/api/dhan/orders", async (c) => {
   const order = await c.req.json().catch(() => null);
   const validationError = validateOrder(order);
   if (validationError) return c.json({ error: validationError }, 400);
+  const riskError = validateOrderRisk(
+    { quantity: order.quantity, price: order.price, orderType: order.orderType || "MARKET" },
+    { live: isLiveTradingEnabled() }
+  );
+  if (riskError) return c.json({ error: riskError }, 403);
 
   const payload = {
     exchange: order.exchange,
@@ -204,6 +210,11 @@ app.put("/api/dhan/orders/:orderId", async (c) => {
   if (body.price !== undefined && (!Number.isFinite(body.price) || body.price < 0)) {
     return c.json({ error: "Invalid order price" }, 400);
   }
+  const riskError = validateOrderRisk(
+    { quantity: body.quantity, price: body.price, orderType: body.orderType || "MARKET" },
+    { live: isLiveTradingEnabled() }
+  );
+  if (riskError) return c.json({ error: riskError }, 403);
   if (body.triggerPrice !== undefined && (!Number.isFinite(body.triggerPrice) || body.triggerPrice < 0)) {
     return c.json({ error: "Invalid trigger price" }, 400);
   }
