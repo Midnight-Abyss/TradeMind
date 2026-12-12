@@ -115,7 +115,7 @@
 - **Base URL**: `https://sandbox.dhan.co`
 - **Auth**: `access-token` header
 - **Client ID**: `2604172391`
-- **Token**: `eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...`
+- **Token** : [REDACTED — REVOKE AND ROTATE]
 
 ### Working Endpoints
 - `GET /v2/profile` - User profile ✅
