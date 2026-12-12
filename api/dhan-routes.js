@@ -216,7 +216,7 @@ app.get("/api/dhan/symbol", (c) => {
   if (!symbolToken) return c.json({ error: "Symbol not found", symbol: name }, 404);
   return c.json({ symbol: name, symbolToken, exchange: "NSE" });
 });
-app.get("/api/dhan/symbols", (c) => ({
+app.get("/api/dhan/symbols", (c) => c.json({
   symbols: Object.entries(SYMBOLS).map(([name, token]) => ({ name, token }))
 }));
 
