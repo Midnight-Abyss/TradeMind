@@ -3,13 +3,32 @@
 
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { timingSafeEqual } from 'node:crypto';
 
 const app = new Hono();
-app.use(cors());
+const allowedOrigins = new Set(
+  (process.env.TRADEMIND_ALLOWED_ORIGINS || 'https://morningstar.zo.space,http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+);
+app.use('*', cors({
+  origin: (origin) => allowedOrigins.has(origin) ? origin : undefined,
+  allowHeaders: ['Content-Type', 'Authorization'],
+  allowMethods: ['GET', 'POST', 'OPTIONS'],
+  maxAge: 600
+}));
+
+function constantTimeTokenMatch(provided, expected) {
+  if (!provided || !expected) return false;
+  const left = Buffer.from(provided);
+  const right = Buffer.from(expected);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
 
 // Broker configurations
 const BROKERS = {
-  dhan: { apiKey: process.env.DHAN_API_KEY, baseUrl: 'https://api.dhan.co' },
+  dhan: { apiKey: process.env.DHAN_ACCESS_TOKEN, clientId: process.env.DHAN_CLIENT_ID, baseUrl: 'https://api.dhan.co' },
   upstox: { apiKey: process.env.UPSTOX_API_KEY, baseUrl: 'https://api.upstox.com' },
   shoonya: { apiKey: process.env.SHOONYA_API_KEY, baseUrl: 'https://api.shoonya.com' }
 };
@@ -149,9 +168,45 @@ app.post('/api/chat', async (c) => {
 });
 
 app.post('/api/trade/execute', async (c) => {
-  const { broker, symbol, action, qty, orderType, price } = await c.req.json();
+  const expectedToken = process.env.TRADEMIND_API_TOKEN || '';
+  const authorization = c.req.header('Authorization') || '';
+  const providedToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+
+  if (!expectedToken) {
+    return c.json({ success: false, error: 'Trade execution is disabled: server API authentication is not configured.' }, 503);
+  }
+  if (!constantTimeTokenMatch(providedToken, expectedToken)) {
+    return c.json({ success: false, error: 'Unauthorized' }, 401);
+  }
+  if (process.env.TRADE_EXECUTION_ENABLED !== 'true' || process.env.TRADE_EXECUTION_MODE !== 'live') {
+    return c.json({ success: false, error: 'Live execution is disabled. Use the paper-trading workflow.' }, 403);
+  }
+
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return c.json({ success: false, error: 'Invalid JSON request body' }, 400);
+  }
+  const { broker, symbol, action, qty, orderType = 'MARKET', price } = body;
+  const maxQty = Math.min(100, Math.max(1, Number.parseInt(process.env.MAX_ORDER_QTY || '1', 10)));
+
+  if (!['upstox', 'shoonya'].includes(broker)) {
+    return c.json({ success: false, error: 'This execution route only supports qualified Upstox or Shoonya adapters. Dhan must use its dedicated adapter.' }, 400);
+  }
+  if (typeof symbol !== 'string' || !/^[A-Z0-9._-]{1,24}$/.test(symbol)) {
+    return c.json({ success: false, error: 'Invalid symbol' }, 400);
+  }
+  if (!['BUY', 'SELL'].includes(action)) {
+    return c.json({ success: false, error: 'Action must be BUY or SELL' }, 400);
+  }
+  if (!Number.isSafeInteger(qty) || qty < 1 || qty > maxQty) {
+    return c.json({ success: false, error: `Quantity must be between 1 and ${maxQty}` }, 400);
+  }
+  if (!['MARKET', 'LIMIT'].includes(orderType) || (orderType === 'LIMIT' && (!Number.isFinite(price) || price <= 0))) {
+    return c.json({ success: false, error: 'Invalid order type or limit price' }, 400);
+  }
+
   const result = await executeTrade(broker, { symbol, action, qty, orderType, price });
-  return c.json(result);
+  return c.json(result, result.success ? 200 : 502);
 });
 
 app.get('/api/evolution/status', async (c) => {
