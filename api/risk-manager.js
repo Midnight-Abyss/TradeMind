@@ -6,8 +6,9 @@ function configuredMaxQuantity(env) {
 }
 
 function configuredMaxNotional(env) {
-  const parsed = Number(env.MAX_ORDER_NOTIONAL || "5000");
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 5000;
+  if (env.MAX_ORDER_NOTIONAL === undefined) return 5000;
+  const parsed = Number(env.MAX_ORDER_NOTIONAL);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
 export function getRiskLimits(env = process.env) {
@@ -39,6 +40,9 @@ export function validateOrderRisk(
   }
   if (!Number.isFinite(price) || price <= 0) {
     return "Live LIMIT orders require a positive limit price";
+  }
+  if (limits.maxOrderNotional <= 0) {
+    return "Configured maximum order notional must be a positive finite value";
   }
 
   const notional = quantity * price;
