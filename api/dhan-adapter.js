@@ -13,7 +13,7 @@ const DHAN_CONFIG = {
 };
 
 export class DhanAdapter {
-  constructor(clientId, accessToken, isSandbox = false) {
+  constructor(clientId, accessToken, isSandbox = true) {
     this.clientId = clientId;
     this.accessToken = accessToken;
     this.isSandbox = isSandbox;
@@ -75,6 +75,15 @@ export class DhanAdapter {
 
   // Place order
   async placeOrder(params) {
+    if (!this.isSandbox && (
+      process.env.TRADEMIND_ENABLE_LIVE_TRADING !== 'true' ||
+      process.env.TRADEMIND_LIVE_TRADING_ACK !== 'I_UNDERSTAND_LIVE_ORDERS'
+    )) {
+      return {
+        error: 'Live order blocked. Use sandbox by default; explicitly enable live trading and provide the acknowledgement to proceed.',
+        code: 'LIVE_TRADING_DISABLED'
+      };
+    }
     try {
       const response = await fetch(`${this.config.baseUrl}/v2/orders`, {
         method: 'POST',
