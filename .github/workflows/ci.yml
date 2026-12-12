@@ -2,7 +2,7 @@ name: TradeMind API CI
 
 on:
   push:
-    branches: [master]
+    branches: [main, master]
   pull_request:
     branches: [master]
 
