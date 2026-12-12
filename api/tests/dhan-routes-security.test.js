@@ -116,7 +116,8 @@ test("Dhan live order routing requires all explicit live gates", async () => {
     TRADE_EXECUTION_ENABLED: "true",
     TRADE_EXECUTION_MODE: "live",
     TRADEMIND_ENABLE_LIVE_TRADING: "true",
-    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS"
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS",
+    MAX_ORDER_QTY: "5"
   }, async () => {
     await withFetch(async (calls) => {
       const response = await orderRequest();
@@ -133,7 +134,8 @@ test("Dhan route remains sandboxed when any live acknowledgement is missing", as
     DHAN_ACCESS_TOKEN: "server-broker-secret",
     TRADE_EXECUTION_ENABLED: "true",
     TRADE_EXECUTION_MODE: "live",
-    TRADEMIND_ENABLE_LIVE_TRADING: "true"
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    MAX_ORDER_QTY: "5"
   }, async () => {
     await withFetch(async (calls) => {
       const response = await orderRequest();
