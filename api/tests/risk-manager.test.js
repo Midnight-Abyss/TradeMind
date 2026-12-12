@@ -154,3 +154,16 @@ test("ExecutionEngine treats an unclassified broker as live and blocks market or
   assert.match(result.reason, /restricted to LIMIT/i);
   assert.equal(calls.length, 0);
 });
+
+test("ExecutionEngine does not record broker-rejected orders as positions", async () => {
+  const { ExecutionEngine } = await import("../broker.js");
+  const engine = new ExecutionEngine();
+  const result = await engine.execute(
+    { symbol: "TEST", action: "BUY", quantity: 1, price: 100, orderType: "LIMIT" },
+    { placeOrder: async () => ({ error: "RISK_REJECTED", code: "RISK_REJECTED" }) },
+    10000
+  );
+  assert.equal(result.rejected, true);
+  assert.match(result.reason, /RISK_REJECTED/);
+  assert.equal(engine.positions.has("TEST"), false);
+});
