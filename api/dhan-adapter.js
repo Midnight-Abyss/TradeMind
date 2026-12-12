@@ -1,6 +1,15 @@
 // TradeMind AI - Dhan Broker Adapter
 // Supports both Live (api.dhan.co) and Sandbox (sandbox.dhan.co) trading
 
+const LIVE_ACK = "I_UNDERSTAND_LIVE_ORDERS";
+
+function liveTradingEnabled() {
+  return process.env.TRADE_EXECUTION_ENABLED === "true" &&
+    process.env.TRADE_EXECUTION_MODE === "live" &&
+    process.env.TRADEMIND_ENABLE_LIVE_TRADING === "true" &&
+    process.env.TRADEMIND_LIVE_TRADING_ACK === LIVE_ACK;
+}
+
 const DHAN_CONFIG = {
   live: {
     baseUrl: "https://api.dhan.co",
@@ -16,8 +25,8 @@ export class DhanAdapter {
   constructor(clientId, accessToken, isSandbox = true) {
     this.clientId = clientId;
     this.accessToken = accessToken;
-    this.isSandbox = isSandbox;
-    this.config = isSandbox ? DHAN_CONFIG.sandbox : DHAN_CONFIG.live;
+    this.isSandbox = isSandbox || !liveTradingEnabled();
+    this.config = this.isSandbox ? DHAN_CONFIG.sandbox : DHAN_CONFIG.live;
   }
 
   getHeaders() {
@@ -75,10 +84,7 @@ export class DhanAdapter {
 
   // Place order
   async placeOrder(params) {
-    if (!this.isSandbox && (
-      process.env.TRADEMIND_ENABLE_LIVE_TRADING !== 'true' ||
-      process.env.TRADEMIND_LIVE_TRADING_ACK !== 'I_UNDERSTAND_LIVE_ORDERS'
-    )) {
+    if (!this.isSandbox && !liveTradingEnabled()) {
       return {
         error: 'Live order blocked. Use sandbox by default; explicitly enable live trading and provide the acknowledgement to proceed.',
         code: 'LIVE_TRADING_DISABLED'
@@ -119,6 +125,28 @@ export class DhanAdapter {
       params,
       timestamp: new Date().toISOString()
     };
+  }
+
+  // Cancel an order. Sandbox orders are local simulations and need no broker call.
+  async cancelOrder(orderId) {
+    if (this.isSandbox) {
+      return { orderId, status: "SANDBOX_SIMULATED_CANCELLED" };
+    }
+    if (!liveTradingEnabled()) {
+      return { error: "Live order cancellation is disabled", code: "LIVE_TRADING_DISABLED" };
+    }
+    if (typeof orderId !== "string" || !/^\\d{1,32}$/.test(orderId)) {
+      return { error: "Invalid order ID", code: "INVALID_ORDER_ID" };
+    }
+    try {
+      const response = await fetch(`${this.config.baseUrl}/v2/orders/${encodeURIComponent(orderId)}`, {
+        method: "DELETE",
+        headers: this.getHeaders()
+      });
+      return await response.json();
+    } catch (error) {
+      return { error: error.message };
+    }
   }
 
   // Get order book
