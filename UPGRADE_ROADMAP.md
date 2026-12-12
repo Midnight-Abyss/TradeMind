@@ -9,7 +9,7 @@ Separate market research, paper simulation and broker execution. Protect credent
 1. Default Dhan integration to sandbox across the adapter and standalone router. **Done.**
 2. Require application bearer authentication, server-side broker credentials and all four live gates across generic execution, Dhan adapter and Dhan router. **Done; tests cover bypass attempts.**
 3. Validate order IDs, exchange, side, quantity, order type and product type before broker calls. **Basic validation implemented.**
-4. Enforce a global kill switch, default one-unit cap, per-order notional ceiling and LIMIT-only live orders until trusted market-price checks exist. **Implemented and tested.**
+4. Enforce a global kill switch, default one-unit cap, per-order notional ceiling and LIMIT-only live orders until trusted market-price checks exist. **Implemented and tested; malformed explicit notional limits now block live orders rather than falling back to a higher ceiling.**
 5. Add durable per-position, daily-loss, open-order and instrument exposure limits with broker reconciliation. **Not yet implemented.**
 6. Revoke and rotate any broker credential that was ever committed; redacting the current README does not erase Git history. **Operator action required.**
 7. Keep broker credentials server-side; the Dhan router no longer accepts client-supplied broker credentials. **Done.**
@@ -44,5 +44,6 @@ No default live orders, no secrets in source, deterministic paper replay, risk l
 - [x] Apply the shared kill-switch and quantity cap inside `ExecutionEngine`, not only at the Dhan adapter boundary.
 - [x] Apply live LIMIT-only and notional checks when the engine is given an explicitly live Dhan adapter.
 - [x] Reject invalid capital and price inputs before order submission.
+- [x] Treat broker error/rejection responses as rejected orders; do not record them as open positions.
 - [x] Size orders using a copied intent object so the caller's signal is not mutated.
 - [ ] Persist order intents and daily risk state; this slice remains an in-process control and is not a durable risk ledger.
