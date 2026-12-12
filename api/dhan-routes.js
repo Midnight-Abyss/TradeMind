@@ -1,504 +1,223 @@
-// TradeMind AI - Dhan Live Trading API Routes
-// Complete order execution, portfolio, and real-time market data
+// TradeMind Dhan API routes.
+// Application authentication is mandatory; broker credentials stay server-side.
+// Sandbox is the default. Live broker mutations require every explicit gate.
 
-import { Hono } from 'hono';
+import { timingSafeEqual } from "node:crypto";
+import { Hono } from "hono";
 
 const app = new Hono();
-
-// Dhan API base URLs
 const LIVE_BASE = "https://api.dhan.co";
-const SANDBOX_BASE = "https://api-sandbox.dhan.co";
+const SANDBOX_BASE = "https://sandbox.dhan.co";
+const LIVE_ACK = "I_UNDERSTAND_LIVE_ORDERS";
 
-// Middleware to validate Dhan credentials
-function validateDhanAuth() {
+const SYMBOLS = {
+  RELIANCE: "2885", TCS: "11536", INFOSYS: "1594", HDFCBANK: "1333",
+  ICICIBANK: "4963", SBIN: "3045", KOTAKBANK: "1922", LT: "11483",
+  ITC: "2152", BHARTIARTL: "10604", ASIANPAINT: "781", MARUTI: "10999",
+  NIFTY: "26000", BANKNIFTY: "26009"
+};
+
+function constantTimeTokenMatch(provided, expected) {
+  if (!provided || !expected) return false;
+  const left = Buffer.from(provided);
+  const right = Buffer.from(expected);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+export function isLiveTradingEnabled(env = process.env) {
+  return env.TRADE_EXECUTION_ENABLED === "true" &&
+    env.TRADE_EXECUTION_MODE === "live" &&
+    env.TRADEMIND_ENABLE_LIVE_TRADING === "true" &&
+    env.TRADEMIND_LIVE_TRADING_ACK === LIVE_ACK;
+}
+
+function requireApplicationAuth() {
   return async (c, next) => {
-    const clientId = c.req.header('dhanClientId');
-    const accessToken = c.req.header('access-token');
-    
-    if (!clientId || !accessToken) {
-      return c.json({ error: "Missing Dhan credentials. Provide dhanClientId and access-token headers" }, 401);
+    const expected = process.env.TRADEMIND_API_TOKEN || "";
+    const authorization = c.req.header("Authorization") || "";
+    const provided = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+
+    if (!expected) {
+      return c.json({ error: "TradeMind API authentication is not configured" }, 503);
     }
-    
-    c.set('dhanClientId', clientId);
-    c.set('dhanAccessToken', accessToken);
+    if (!constantTimeTokenMatch(provided, expected)) {
+      return c.json({ error: "Unauthorized" }, 401);
+    }
     await next();
   };
 }
 
-// ============ PROFILE & AUTH ============
+app.use("/api/dhan/*", requireApplicationAuth());
 
-// Verify credentials and get user profile
-app.get('/api/dhan/profile', validateDhanAuth(), async (c) => {
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  try {
-    const res = await fetch(`${LIVE_BASE}/v2/profile`, {
-      headers: { 'access-token': token, 'dhanClientId': clientId }
-    });
-    const data = await res.json();
-    
-    if (data.status === "error" || data.message?.includes("Invalid")) {
-      return c.json({ error: "Invalid or expired token", details: data }, 401);
-    }
-    
-    return c.json({
-      clientId: data.dhanClientId,
-      name: data.dhanClientName,
-      ucc: data.dhanClientUcc,
-      segments: data.activeSegment,
-      ddpi: data.ddpi,
-      mtf: data.mtf,
-      tokenExpiry: data.tokenValidity
-    });
-  } catch (e) {
-    return c.json({ error: "Failed to fetch profile", details: e.message }, 500);
-  }
-});
+function getDhanCredentials() {
+  return {
+    clientId: process.env.DHAN_CLIENT_ID || "",
+    accessToken: process.env.DHAN_ACCESS_TOKEN || ""
+  };
+}
 
-// ============ MARKET DATA ============
-
-// Get LTP (Last Traded Price) - fastest single symbol
-app.get('/api/dhan/ltp', validateDhanAuth(), async (c) => {
-  const { exchange, symbolToken } = await c.req.query();
-  
-  if (!exchange || !symbolToken) {
-    return c.json({ error: "Provide exchange and symbolToken query params" }, 400);
-  }
-  
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const res = await fetch(
-    `${LIVE_BASE}/v2/marketData/ltp?exchange=${exchange}&symbolToken=${symbolToken}`,
-    { headers: { 'access-token': token, 'dhanClientId': clientId } }
-  );
-  const data = await res.json();
-  return c.json(data);
-});
-
-// Get full OHLC quote
-app.get('/api/dhan/quote', validateDhanAuth(), async (c) => {
-  const { exchange, symbolToken } = await c.req.query();
-  
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const res = await fetch(
-    `${LIVE_BASE}/v2/marketData/quote?exchange=${exchange}&symbolToken=${symbolToken}`,
-    { headers: { 'access-token': token, 'dhanClientId': clientId } }
-  );
-  return c.json(await res.json());
-});
-
-// Get historical candles
-app.get('/api/dhan/candles', validateDhanAuth(), async (c) => {
-  const { exchange, symbolToken, interval, fromDate, toDate } = await c.req.query();
-  
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const url = `${LIVE_BASE}/v2/marketData/candle?exchange=${exchange}&symbolToken=${symbolToken}&interval=${interval}&fromDate=${fromDate}&toDate=${toDate}`;
-  
-  const res = await fetch(url, {
-    headers: { 'access-token': token, 'dhanClientId': clientId }
-  });
-  return c.json(await res.json());
-});
-
-// ============ ORDERS ============
-
-// Place a new order
-app.post('/api/dhan/orders', validateDhanAuth(), async (c) => {
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const order = await c.req.json();
-  
-  // Validate required fields
-  if (!order.exchange || !order.symbolToken || !order.transactionType || !order.quantity) {
-    return c.json({ 
-      error: "Missing required fields: exchange, symbolToken, transactionType, quantity" 
-    }, 400);
-  }
-  
-  const res = await fetch(`${LIVE_BASE}/v2/orders`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'access-token': token,
-      'dhanClientId': clientId
-    },
-    body: JSON.stringify({
-      exchange: order.exchange,
-      symbolToken: order.symbolToken,
-      transactionType: order.transactionType, // BUY or SELL
-      quantity: String(order.quantity),
-      orderType: order.orderType || "MARKET",
-      productType: order.productType || "CNC",
-      price: order.price ? String(order.price) : "0",
-      priceType: order.priceType || "MARKET",
-      triggerPrice: order.triggerPrice ? String(order.triggerPrice) : "0",
-      disclosedQuantity: order.disclosedQuantity ? String(order.disclosedQuantity) : "0",
-      afterHour: order.afterHour || false,
-      uniqueLogTime: order.uniqueLogTime || ""
-    })
-  });
-  
-  const data = await res.json();
-  
-  // Log the order for transparency
-  console.log(`[DHAN ORDER] ${order.transactionType} ${order.exchange}:${order.symbolToken} Qty:${order.quantity} =>`, data);
-  
-  return c.json({
-    ...data,
-    debug: {
-      requestedAt: new Date().toISOString(),
-      orderSummary: `${order.transactionType} ${order.quantity} lots of ${order.symbolToken} on ${order.exchange}`
-    }
-  });
-});
-
-// Get all orders
-app.get('/api/dhan/orders', validateDhanAuth(), async (c) => {
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const res = await fetch(`${LIVE_BASE}/v2/orders`, {
-    headers: { 'access-token': token, 'dhanClientId': clientId }
-  });
-  return c.json(await res.json());
-});
-
-// Get specific order
-app.get('/api/dhan/orders/:orderId', validateDhanAuth(), async (c) => {
-  const { orderId } = c.req.param();
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const res = await fetch(`${LIVE_BASE}/v2/orders/${orderId}`, {
-    headers: { 'access-token': token, 'dhanClientId': clientId }
-  });
-  return c.json(await res.json());
-});
-
-// Modify order
-app.put('/api/dhan/orders/:orderId', validateDhanAuth(), async (c) => {
-  const { orderId } = c.req.param();
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  const modifications = await c.req.json();
-  
-  const res = await fetch(`${LIVE_BASE}/v2/orders`, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'access-token': token,
-      'dhanClientId': clientId
-    },
-    body: JSON.stringify({ orderId, ...modifications })
-  });
-  return c.json(await res.json());
-});
-
-// Cancel order
-app.delete('/api/dhan/orders/:orderId', validateDhanAuth(), async (c) => {
-  const { orderId } = c.req.param();
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const res = await fetch(`${LIVE_BASE}/v2/orders/${orderId}`, {
-    method: 'DELETE',
-    headers: { 'access-token': token, 'dhanClientId': clientId }
-  });
-  return c.json(await res.json());
-});
-
-// ============ POSITIONS ============
-
-// Get all positions
-app.get('/api/dhan/positions', validateDhanAuth(), async (c) => {
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const res = await fetch(`${LIVE_BASE}/v2/positions`, {
-    headers: { 'access-token': token, 'dhanClientId': clientId }
-  });
-  return c.json(await res.json());
-});
-
-// Get holdings
-app.get('/api/dhan/holdings', validateDhanAuth(), async (c) => {
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const res = await fetch(`${LIVE_BASE}/v2/portfolio/holdings`, {
-    headers: { 'access-token': token, 'dhanClientId': clientId }
-  });
-  return c.json(await res.json());
-});
-
-// ============ MARGIN & FUNDS ============
-
-// Get available margin
-app.get('/api/dhan/margin', validateDhanAuth(), async (c) => {
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const res = await fetch(`${LIVE_BASE}/v2/margin`, {
-    headers: { 'access-token': token, 'dhanClientId': clientId }
-  });
-  return c.json(await res.json());
-});
-
-// ============ OPTIONS ============
-
-// Get option chain
-app.get('/api/dhan/optionchain', validateDhanAuth(), async (c) => {
-  const { exchange, symbolToken, expiry } = await c.req.query();
-  
-  const clientId = c.get('dhanClientId');
-  const token = c.get('dhanAccessToken');
-  
-  const res = await fetch(
-    `${LIVE_BASE}/v2/optionchain?exchange=${exchange}&symbolToken=${symbolToken}&expiry=${expiry}`,
-    { headers: { 'access-token': token, 'dhanClientId': clientId } }
-  );
-  return c.json(await res.json());
-});
-
-// ============ NSE SYMBOL TOKENS (Common) ============
-
-// Map common symbols to NSE tokens
-const NSE_SYMBOLS = {
-  "RELIANCE": "2885",
-  "TCS": "11536",
-  "INFOSYS": "1594",
-  "HDFCBANK": "1333",
-  "ICICIBANK": "4963",
-  "SBIN": "3045",
-  "BAJFINANCE": "317",
-  "ASIANPAINT": "203",
-  "NIFTY": "26000",
-  "BANKNIFTY": "26000",
-  "ADANIPORTS": "15083",
-  "BRITANNIA": "2263",
-  "CIPLA": "2803",
-  "COALINDIA": "10769",
-  "EICHERMOT": "2969",
-  "GRASIM": "2485",
-  "HCLTECH": "7229",
-  "HINDUNILVR": "1394",
-  "ITC": "2150",
-  "KOTAKBANK": "1922",
-  "LT": "15410",
-  "M&M": "20374",
-  "MARUTI": "10999",
-  "NESTLEIND": "11630",
-  "NTPC": "11630", // placeholder
-  "ONGC": "2475",
-  "POWERGRID": "14977",
-  "SBILIFE": "21974",
-  "SUNPHARMA": "3350",
-  "TATASTEEL": "2963",
-  "TECHM": "10862",
-  "TITAN": "3506",
-  "ULTRACEMCO": "18486",
-  "WIPRO": "3787"
-};
-
-// Search symbol token
-app.get('/api/dhan/symbol', async (c) => {
-  const { name } = await c.req.query();
-  
-  if (!name) {
-    return c.json({ error: "Provide name query param" }, 400);
-  }
-  
-  const upper = name.toUpperCase();
-  
-  if (NSE_SYMBOLS[upper]) {
-    return c.json({
-      symbol: upper,
-      symbolToken: NSE_SYMBOLS[upper],
-      exchange: "NSE"
-    });
-  }
-  
-  return c.json({ error: "Symbol not found", symbol: upper }, 404);
-});
-
-// Get all available symbols
-app.get('/api/dhan/symbols', async (c) => {
-  return c.json({
-    symbols: Object.entries(NSE_SYMBOLS).map(([name, token]) => ({ name, token }))
-  });
-});
-
-// Dhan API Routes - Works with your sandbox credentials
-// Client ID: 2604172391
-
-const DHAN_SANDBOX_BASE = "https://sandbox.dhan.co";
-
-// NSE Symbol mappings (security ID)
-const NSE_SYMBOLS_SANDBOX = {
-  'RELIANCE': '2885', 'TCS': '11536', 'HDFCBANK': '1333',
-  'ICICIBANK': '4963', 'INFOSYS': '1594', 'SBIN': '3045',
-  'KOTAKBANK': '1922', 'LT': '11483', 'ITC': '2152',
-  'BHARTIARTL': '10604', 'ASIANPAINT': '781', 'MARUTI': '10999',
-  'NIFTY': '26000', 'BANKNIFTY': '26009'
-};
+function getDhanBaseUrl() {
+  return isLiveTradingEnabled() ? LIVE_BASE : SANDBOX_BASE;
+}
 
 function getDhanHeaders() {
-  const clientId = process.env.DHAN_CLIENT_ID || "2604172391";
-  const token = process.env.DHAN_ACCESS_TOKEN || "";
+  const { clientId, accessToken } = getDhanCredentials();
   return {
-    "access-token": token,
-    "dhanClientId": clientId,
+    "access-token": accessToken,
+    dhanClientId: clientId,
     "Content-Type": "application/json"
   };
 }
 
-function resolveSymbol(symbol) {
-  const upper = symbol?.toUpperCase();
-  if (NSE_SYMBOLS_SANDBOX[upper]) {
-    return { exchange: 'NSE', securityId: NSE_SYMBOLS_SANDBOX[upper], symbol: upper };
+async function proxyDhan(c, path, options = {}) {
+  const { clientId, accessToken } = getDhanCredentials();
+  if (!clientId || !accessToken) {
+    return c.json({ error: "Dhan broker credentials are not configured server-side" }, 503);
+  }
+
+  try {
+    const response = await fetch(`${getDhanBaseUrl()}${path}`, {
+      ...options,
+      headers: { ...getDhanHeaders(), ...(options.headers || {}) }
+    });
+    const data = await response.json().catch(() => null);
+    return c.json(data ?? { error: "Broker returned a non-JSON response" }, response.status);
+  } catch {
+    return c.json({ error: "Dhan broker request failed" }, 502);
+  }
+}
+
+function configuredMaxOrderQty() {
+  const parsed = Number.parseInt(process.env.MAX_ORDER_QTY || "1", 10);
+  return Number.isSafeInteger(parsed) ? Math.min(100, Math.max(1, parsed)) : 1;
+}
+
+function validateOrder(order) {
+  if (!order || typeof order !== "object" || Array.isArray(order)) return "Invalid order body";
+  if (!["NSE", "BSE", "NFO", "BFO", "MCX"].includes(order.exchange)) return "Invalid exchange";
+  if (typeof order.symbolToken !== "string" || !/^\d{1,12}$/.test(order.symbolToken)) return "Invalid symbol token";
+  if (!["BUY", "SELL"].includes(order.transactionType)) return "Invalid transaction type";
+  const maxQty = configuredMaxOrderQty();
+  if (!Number.isSafeInteger(order.quantity) || order.quantity < 1 || order.quantity > maxQty) {
+    return `Quantity must be between 1 and ${maxQty}`;
+  }
+  if (!["MARKET", "LIMIT", "STOP_LOSS", "STOP_LOSS_MARKET"].includes(order.orderType || "MARKET")) {
+    return "Invalid order type";
+  }
+  if (!["CNC", "INTRADAY", "MARGIN", "CO", "BO", "MTF"].includes(order.productType || "CNC")) {
+    return "Invalid product type";
+  }
+  if ((order.orderType === "LIMIT" || order.orderType === "STOP_LOSS") &&
+      (!Number.isFinite(order.price) || order.price <= 0)) {
+    return "A positive price is required for this order type";
+  }
+  if (order.triggerPrice !== undefined &&
+      (!Number.isFinite(order.triggerPrice) || order.triggerPrice < 0)) {
+    return "Invalid trigger price";
+  }
+  if (order.disclosedQuantity !== undefined &&
+      (!Number.isSafeInteger(order.disclosedQuantity) ||
+       order.disclosedQuantity < 0 || order.disclosedQuantity > order.quantity)) {
+    return "Invalid disclosed quantity";
   }
   return null;
 }
 
-// Verify credentials
-app.get("/api/dhan/profile", async (c) => {
-  const clientId = process.env.DHAN_CLIENT_ID || "2604172391";
-  const token = process.env.DHAN_ACCESS_TOKEN || "";
-  
-  if (!token) {
-    return c.json({
-      connected: false,
-      clientId,
-      message: "Add DHAN_ACCESS_TOKEN in Settings > Advanced",
-      docs: "See TradeMind/DHAN_SETUP.md"
-    });
+app.get("/api/dhan/profile", (c) => proxyDhan(c, "/v2/profile"));
+app.get("/api/dhan/ltp", (c) => {
+  const exchange = c.req.query("exchange");
+  const symbolToken = c.req.query("symbolToken");
+  if (!exchange || !symbolToken || !/^\d{1,12}$/.test(symbolToken)) {
+    return c.json({ error: "Provide a valid exchange and numeric symbolToken" }, 400);
   }
-
-  try {
-    const res = await fetch(`${DHAN_SANDBOX_BASE}/v2/profile`, {
-      headers: getDhanHeaders()
-    });
-    const data = await res.json();
-    
-    return c.json({
-      connected: true,
-      clientId,
-      ...data
-    });
-  } catch (e) {
-    return c.json({ connected: false, error: e.message });
+  const query = new URLSearchParams({ exchange, symbolToken });
+  return proxyDhan(c, `/v2/marketData/ltp?${query}`);
+});
+app.get("/api/dhan/quote", (c) => {
+  const exchange = c.req.query("exchange");
+  const symbolToken = c.req.query("symbolToken");
+  if (!exchange || !symbolToken || !/^\d{1,12}$/.test(symbolToken)) {
+    return c.json({ error: "Provide a valid exchange and numeric symbolToken" }, 400);
   }
+  const query = new URLSearchParams({ exchange, symbolToken });
+  return proxyDhan(c, `/v2/marketData/quote?${query}`);
+});
+app.get("/api/dhan/candles", (c) => {
+  const values = ["exchange", "symbolToken", "interval", "fromDate", "toDate"];
+  const params = Object.fromEntries(values.map((key) => [key, c.req.query(key)]));
+  if (values.some((key) => !params[key]) || !/^\d{1,12}$/.test(params.symbolToken)) {
+    return c.json({ error: "Missing or invalid candle query parameters" }, 400);
+  }
+  return proxyDhan(c, `/v2/marketData/candle?${new URLSearchParams(params)}`);
 });
 
-// Get LTP for symbol
-app.get("/api/dhan/ltp", async (c) => {
-  const symbol = c.req.query("symbol") || "RELIANCE";
-  const resolved = resolveSymbol(symbol);
-  
-  if (!resolved) {
-    return c.json({ error: "Unknown symbol. Try: RELIANCE, TCS, HDFCBANK, etc." });
-  }
-
-  try {
-    const url = `${DHAN_SANDBOX_BASE}/v2/ltp?exchange=${resolved.exchange}&securityId=${resolved.securityId}`;
-    const res = await fetch(url, { headers: getDhanHeaders() });
-    const data = await res.json();
-    
-    return c.json({ symbol, ...resolved, ...data });
-  } catch (e) {
-    return c.json({ error: e.message });
-  }
-});
-
-// Get full quote
-app.get("/api/dhan/quote", async (c) => {
-  const symbol = c.req.query("symbol") || "RELIANCE";
-  const resolved = resolveSymbol(symbol);
-  
-  if (!resolved) {
-    return c.json({ error: "Unknown symbol" });
-  }
-
-  try {
-    const url = `${DHAN_SANDBOX_BASE}/v2/quotes?exchange=${resolved.exchange}&securityId=${resolved.securityId}`;
-    const res = await fetch(url, { headers: getDhanHeaders() });
-    const data = await res.json();
-    
-    return c.json({ symbol, ...resolved, ...data });
-  } catch (e) {
-    return c.json({ error: e.message });
-  }
-});
-
-// Place order
 app.post("/api/dhan/orders", async (c) => {
-  const body = await c.req.json();
-  const { action, symbol, quantity, orderType, productType, price } = body;
-  
-  const resolved = resolveSymbol(symbol);
-  if (!resolved) {
-    return c.json({ error: "Invalid symbol" });
-  }
+  const order = await c.req.json().catch(() => null);
+  const validationError = validateOrder(order);
+  if (validationError) return c.json({ error: validationError }, 400);
 
-  // Sandbox mode - simulate order
-  const simulatedOrder = {
-    orderId: `SB${Date.now()}`,
-    status: "SANDBOX_SIMULATED",
-    message: "Sandbox order - no real execution",
-    exchange: resolved.exchange,
-    securityId: resolved.securityId,
-    transactionType: action,
-    quantity,
-    orderType: orderType || "MARKET",
-    productType: productType || "CNC",
-    price: price || 0,
-    timestamp: new Date().toISOString(),
-    sandbox: true
+  const payload = {
+    exchange: order.exchange,
+    symbolToken: order.symbolToken,
+    transactionType: order.transactionType,
+    quantity: String(order.quantity),
+    orderType: order.orderType || "MARKET",
+    productType: order.productType || "CNC",
+    price: order.price ? String(order.price) : "0",
+    triggerPrice: order.triggerPrice ? String(order.triggerPrice) : "0",
+    disclosedQuantity: order.disclosedQuantity ? String(order.disclosedQuantity) : "0",
+    afterMarketOrder: order.afterMarketOrder === true,
+    amoTime: order.amoTime || "OPEN"
   };
-
-  return c.json(simulatedOrder);
+  return proxyDhan(c, "/v2/orders", { method: "POST", body: JSON.stringify(payload) });
 });
 
-// Get orders
-app.get("/api/dhan/orders", async (c) => {
-  return c.json({ orders: [], message: "Connect live API for real order data" });
+app.get("/api/dhan/orders", (c) => proxyDhan(c, "/v2/orders"));
+app.get("/api/dhan/orders/:orderId", (c) => {
+  const { orderId } = c.req.param();
+  if (!/^\d{1,32}$/.test(orderId)) return c.json({ error: "Invalid order ID" }, 400);
+  return proxyDhan(c, `/v2/orders/${encodeURIComponent(orderId)}`);
 });
-
-// Get positions
-app.get("/api/dhan/positions", async (c) => {
-  return c.json({ positions: [], message: "Connect live API for real positions" });
-});
-
-// Get option chain
-app.get("/api/dhan/optionchain", async (c) => {
-  const symbol = c.req.query("symbol") || "NIFTY";
-  const resolved = resolveSymbol(symbol) || { securityId: "26000", exchange: "NSE" };
-  
-  // Generate sample option chain
-  const strikes = [];
-  const atm = 24500; // approximate
-  for (let i = -10; i <= 10; i++) {
-    const strike = atm + (i * 100);
-    strikes.push({
-      strike,
-      ce: { ltp: Math.random() * 200 + 50, iv: 15 + Math.random() * 10 },
-      pe: { ltp: Math.random() * 200 + 50, iv: 15 + Math.random() * 10 }
-    });
+app.put("/api/dhan/orders/:orderId", async (c) => {
+  const { orderId } = c.req.param();
+  if (!/^\d{1,32}$/.test(orderId)) return c.json({ error: "Invalid order ID" }, 400);
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return c.json({ error: "Invalid modification body" }, 400);
   }
-  
-  return c.json({ symbol, ...resolved, strikes });
+  return proxyDhan(c, "/v2/orders", {
+    method: "PUT",
+    body: JSON.stringify({ orderId, ...body })
+  });
+});
+app.delete("/api/dhan/orders/:orderId", (c) => {
+  const { orderId } = c.req.param();
+  if (!/^\d{1,32}$/.test(orderId)) return c.json({ error: "Invalid order ID" }, 400);
+  return proxyDhan(c, `/v2/orders/${encodeURIComponent(orderId)}`, { method: "DELETE" });
 });
 
-// Get available symbols
-app.get("/api/dhan/symbols", async (c) => {
-  return c.json({ symbols: Object.entries(NSE_SYMBOLS_SANDBOX).map(([name, token]) => ({ name, token })) });
+app.get("/api/dhan/positions", (c) => proxyDhan(c, "/v2/positions"));
+app.get("/api/dhan/holdings", (c) => proxyDhan(c, "/v2/portfolio/holdings"));
+app.get("/api/dhan/margin", (c) => proxyDhan(c, "/v2/margins"));
+app.get("/api/dhan/optionchain", (c) => {
+  const exchange = c.req.query("exchange");
+  const symbolToken = c.req.query("symbolToken");
+  const expiry = c.req.query("expiry");
+  if (!exchange || !symbolToken || !expiry || !/^\d{1,12}$/.test(symbolToken)) {
+    return c.json({ error: "Provide exchange, numeric symbolToken and expiry" }, 400);
+  }
+  const query = new URLSearchParams({ exchange, symbolToken, expiry });
+  return proxyDhan(c, `/v2/optionchain?${query}`);
 });
+
+app.get("/api/dhan/symbol", (c) => {
+  const name = (c.req.query("name") || "").toUpperCase();
+  const symbolToken = SYMBOLS[name];
+  if (!symbolToken) return c.json({ error: "Symbol not found", symbol: name }, 404);
+  return c.json({ symbol: name, symbolToken, exchange: "NSE" });
+});
+app.get("/api/dhan/symbols", (c) => ({
+  symbols: Object.entries(SYMBOLS).map(([name, token]) => ({ name, token }))
+}));
 
 export default app;
