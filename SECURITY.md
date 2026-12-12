@@ -21,3 +21,11 @@ If any broker token has ever been committed to this public repository, treat it 
 6. Run a paper-trading soak test and compare simulated fills with broker sandbox responses.
 
 This project is a software prototype, not a recommendation to trade. Live execution can lose capital.
+
+
+## Broker execution controls
+
+- Dhan defaults to sandbox routing. The standalone Dhan router requires `TRADEMIND_API_TOKEN` and server-side `DHAN_CLIENT_ID` / `DHAN_ACCESS_TOKEN`; client-supplied broker credentials are ignored.
+- Live order placement, modification and cancellation require all four settings: `TRADE_EXECUTION_ENABLED=true`, `TRADE_EXECUTION_MODE=live`, `TRADEMIND_ENABLE_LIVE_TRADING=true`, and `TRADEMIND_LIVE_TRADING_ACK=I_UNDERSTAND_LIVE_ORDERS`.
+- `MAX_ORDER_QTY` defaults to one and is capped at 100. This is not a substitute for portfolio exposure, notional, daily-loss and broker reconciliation controls; those remain P1 work.
+- CI must never enable live execution or send orders to a broker.
