@@ -137,6 +137,14 @@ class ExecutionEngine {
         exchange: orderIntent.exchange || 'NSE'
       });
 
+      if (!order || order.error || order.success === false) {
+        return {
+          rejected: true,
+          reason: order?.error || 'Broker did not confirm order acceptance',
+          code: order?.code
+        };
+      }
+
       this.positions.set(orderIntent.symbol, {
         ...orderIntent,
         orderId: order.orderId,
