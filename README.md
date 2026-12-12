@@ -221,3 +221,8 @@ To reach 85% win rate, combine these:
 4. **Market Making** (bid-ask capture, requires liquidity)
 
 Current realistic target: **55-65%** with good R:R ratio (1:1.5+)
+
+
+## Engineering roadmap
+
+See [UPGRADE_ROADMAP.md](UPGRADE_ROADMAP.md) for prioritized gaps, implementation order and release gates.
