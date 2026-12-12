@@ -26,6 +26,13 @@ function constantTimeTokenMatch(provided, expected) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+function isLiveExecutionEnabled() {
+  return process.env.TRADE_EXECUTION_ENABLED === 'true' &&
+    process.env.TRADE_EXECUTION_MODE === 'live' &&
+    process.env.TRADEMIND_ENABLE_LIVE_TRADING === 'true' &&
+    process.env.TRADEMIND_LIVE_TRADING_ACK === 'I_UNDERSTAND_LIVE_ORDERS';
+}
+
 // Broker configurations
 const BROKERS = {
   dhan: { apiKey: process.env.DHAN_ACCESS_TOKEN, clientId: process.env.DHAN_CLIENT_ID, baseUrl: 'https://api.dhan.co' },
@@ -181,7 +188,7 @@ app.post('/api/trade/execute', async (c) => {
   if (!constantTimeTokenMatch(providedToken, expectedToken)) {
     return c.json({ success: false, error: 'Unauthorized' }, 401);
   }
-  if (process.env.TRADE_EXECUTION_ENABLED !== 'true' || process.env.TRADE_EXECUTION_MODE !== 'live') {
+  if (!isLiveExecutionEnabled()) {
     return c.json({ success: false, error: 'Live execution is disabled. Use the paper-trading workflow.' }, 403);
   }
 
