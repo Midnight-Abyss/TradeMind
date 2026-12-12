@@ -6,6 +6,8 @@ const ENV_KEYS = [
   "TRADEMIND_API_TOKEN",
   "TRADE_EXECUTION_ENABLED",
   "TRADE_EXECUTION_MODE",
+  "TRADEMIND_ENABLE_LIVE_TRADING",
+  "TRADEMIND_LIVE_TRADING_ACK",
   "MAX_ORDER_QTY"
 ];
 
@@ -59,7 +61,9 @@ test("generic execution route refuses the unqualified Dhan adapter", async () =>
   await withEnv({
     TRADEMIND_API_TOKEN: "test-secret",
     TRADE_EXECUTION_ENABLED: "true",
-    TRADE_EXECUTION_MODE: "live"
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS"
   }, async () => {
     const response = await request({ broker: "dhan" }, "Bearer test-secret");
     assert.equal(response.status, 400);
@@ -71,6 +75,8 @@ test("order quantity is validated before any broker request", async () => {
     TRADEMIND_API_TOKEN: "test-secret",
     TRADE_EXECUTION_ENABLED: "true",
     TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS",
     MAX_ORDER_QTY: "5"
   }, async () => {
     const response = await request({
@@ -89,6 +95,8 @@ test("invalid quantity configuration falls back to a one-unit cap", async () => 
     TRADEMIND_API_TOKEN: "test-secret",
     TRADE_EXECUTION_ENABLED: "true",
     TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS",
     MAX_ORDER_QTY: "not-a-number"
   }, async () => {
     const response = await request({
@@ -110,5 +118,24 @@ test("CORS does not reflect an unapproved origin", async () => {
       body: "{}"
     });
     assert.equal(response.headers.get("access-control-allow-origin"), null);
+  });
+});
+
+
+test("live execution requires the explicit acknowledgement in addition to mode flags", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "test-secret",
+    TRADE_EXECUTION_ENABLED: "true",
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true"
+  }, async () => {
+    const response = await request({
+      broker: "upstox",
+      symbol: "INFY",
+      action: "BUY",
+      qty: 1,
+      orderType: "MARKET"
+    }, "Bearer test-secret");
+    assert.equal(response.status, 403);
   });
 });
