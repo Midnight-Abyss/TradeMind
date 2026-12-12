@@ -138,3 +138,17 @@ test("ExecutionEngine rejects invalid capital and price before broker calls", as
   assert.match(badPrice.reason, /price/i);
   assert.equal(calls.length, 0);
 });
+
+
+test("ExecutionEngine treats an unclassified broker as live and blocks market orders", async () => {
+  const { ExecutionEngine } = await import("../broker.js");
+  const calls = [];
+  const engine = new ExecutionEngine();
+  const result = await engine.execute(
+    { symbol: "TEST", action: "BUY", quantity: 1, price: 100, orderType: "MARKET" },
+    { placeOrder: async (order) => calls.push(order) },
+    10000
+  );
+  assert.match(result.reason, /restricted to LIMIT/i);
+  assert.equal(calls.length, 0);
+});
