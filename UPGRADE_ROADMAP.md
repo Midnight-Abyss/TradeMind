@@ -6,11 +6,11 @@ Separate market research, paper simulation and broker execution. Protect credent
 ## Priority map (each tier ordered easiest → hardest)
 
 ### P0 — Execution safety
-1. Default Dhan integration to sandbox. **Done.**
-2. Require explicit live-trading enablement plus acknowledgement at the adapter boundary. **Done.**
-3. Keep HTTP live execution behind server-side authentication and explicit live-mode flags. **Existing gate retained.**
+1. Default Dhan integration to sandbox across the adapter and standalone router. **Done.**
+2. Require application bearer authentication, server-side broker credentials and all four live gates across generic execution, Dhan adapter and Dhan router. **Done; tests cover bypass attempts.**
+3. Validate order IDs, exchange, side, quantity, order type and product type before broker calls. **Basic validation and a default one-unit cap implemented; notional and portfolio exposure limits remain.**
 4. Revoke and rotate any broker credential that was ever committed; redacting the current README does not erase Git history. **Operator action required.**
-5. Never expose broker credentials through browser bundles, logs or API responses.
+5. Keep broker credentials server-side; the Dhan router no longer accepts client-supplied broker credentials. **Done.**
 
 ### P1 — Risk and order integrity
 1. Validate symbol, side, quantity, price, product type and exchange against broker metadata.
