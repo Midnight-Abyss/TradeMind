@@ -69,7 +69,7 @@ test("Dhan adapter uses live endpoint only when every live gate is present", asy
     const adapter = new DhanAdapter("client", "broker-secret", false);
     assert.equal(adapter.isSandbox, false);
     await withFetch(async (calls) => {
-      await adapter.placeOrder({ securityId: "2885", quantity: 1, side: "BUY" });
+      await adapter.placeOrder({ securityId: "2885", quantity: 1, side: "BUY", orderType: "LIMIT", price: 100 });
       assert.equal(calls[0].url, "https://api.dhan.co/v2/orders");
     });
   });
