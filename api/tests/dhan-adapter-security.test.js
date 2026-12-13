@@ -64,13 +64,33 @@ test("Dhan adapter forces sandbox when explicit live gates are absent", async ()
   });
 });
 
-test("Dhan adapter uses live endpoint only when every live gate is present", async () => {
+test("Dhan adapter refuses live submission without a trusted durable risk service", async () => {
   await withEnv(liveFlags, async () => {
     const adapter = new DhanAdapter("client", "broker-secret", false);
     assert.equal(adapter.isSandbox, false);
     await withFetch(async (calls) => {
-      await adapter.placeOrder({ securityId: "2885", quantity: 1, side: "BUY", orderType: "LIMIT", price: 100 });
+      const result = await adapter.placeOrder({
+        securityId: "2885", quantity: 1, side: "BUY", orderType: "LIMIT", price: 100
+      });
+      assert.equal(result.code, "DURABLE_RISK_REQUIRED");
+      assert.equal(calls.length, 0);
+    });
+  });
+});
+
+test("Dhan adapter reserves durable capacity before live submission", async () => {
+  await withEnv(liveFlags, async () => {
+    let reserved = false;
+    const adapter = new DhanAdapter("client", "broker-secret", false, {
+      reserveRiskCapacity: async () => { reserved = true; return { id: "reservation-1" }; }
+    });
+    await withFetch(async (calls) => {
+      const result = await adapter.placeOrder({
+        securityId: "2885", quantity: 1, side: "BUY", orderType: "LIMIT", price: 100
+      });
+      assert.equal(reserved, true);
       assert.equal(calls[0].url, "https://api.dhan.co/v2/orders");
+      assert.equal(result.orderId, "12345");
     });
   });
 });
