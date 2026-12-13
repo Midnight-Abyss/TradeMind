@@ -89,3 +89,10 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - The generic live route now returns an explicit not-submitted response and never calls `fetch` or writes an order intent.
 - Added a regression test that enables all live flags, submits a valid bounded limit order, and proves zero outbound broker requests occur.
 - The Dhan-specific adapter and router are unaffected by this generic-route guard.
+
+
+## Implementation update — 2026-12-13 (broker evidence contract)
+
+- Tightened the explicit order-intent reconciliation primitive: evidence must identify the same supported broker, a bounded broker order ID, a matching observed terminal status, a parseable observation timestamp, and the fixed broker-API evidence source.
+- The conditional database update now binds the intent to its broker as well as its current state.
+- This validates the shape and consistency of supplied evidence; it does not fetch or cryptographically attest to broker data. A trusted broker-specific reconciliation adapter remains required before live execution.
