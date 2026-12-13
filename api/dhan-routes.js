@@ -287,6 +287,12 @@ app.put("/api/dhan/orders/:orderId", async (c) => {
     { live: isLiveTradingEnabled() }
   );
   if (riskError) return c.json({ error: riskError }, 403);
+  if (isLiveTradingEnabled()) {
+    return c.json({
+      error: "Live order modifications are disabled until reservation adjustment and broker reconciliation are implemented",
+      code: "LIVE_MODIFICATION_DISABLED"
+    }, 503);
+  }
   if (body.triggerPrice !== undefined && (!Number.isFinite(body.triggerPrice) || body.triggerPrice < 0)) {
     return c.json({ error: "Invalid trigger price" }, 400);
   }
