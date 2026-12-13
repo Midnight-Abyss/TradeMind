@@ -57,10 +57,50 @@ test("PostgreSQL adapter permits explicit reconciliation of ambiguous order inte
     /Authoritative broker reconciliation evidence/
   );
   assert.equal(await adapter.resolveOrderIntent(
-    "intent-1", "accepted", { brokerOrderId: "b-1", source: "broker-reconciliation" }
+    "intent-1", "accepted", {
+      broker: "upstox",
+      brokerOrderId: "b-1",
+      observedStatus: "accepted",
+      observedAt: "2026-12-13T12:00:00.000Z",
+      source: "broker-api"
+    }
   ), true);
   assert.match(statements.at(-1).sql, /status IN \('created', 'reconciliation_required'\)/);
   assert.equal(statements.at(-1).params[1], "accepted");
+  assert.equal(statements.at(-1).params[3], "upstox");
+});
+
+test("PostgreSQL reconciliation rejects incomplete or mismatched provider evidence", async () => {
+  const pool = {
+    async query(sql, params = []) {
+      if (sql.includes("UPDATE trade_order_intents")) {
+        assert.equal(params[3], "upstox");
+        return { rowCount: 1, rows: [] };
+      }
+      return { rowCount: 0, rows: [] };
+    }
+  };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+  const base = {
+    broker: "upstox",
+    brokerOrderId: "broker-order-1",
+    observedStatus: "accepted",
+    observedAt: "2026-12-13T12:00:00.000Z",
+    source: "broker-api"
+  };
+  for (const invalid of [
+    { ...base, broker: "shoonya" },
+    { ...base, brokerOrderId: "" },
+    { ...base, observedStatus: "rejected" },
+    { ...base, observedAt: "not-a-date" },
+    { ...base, source: "operator-assertion" }
+  ]) {
+    await assert.rejects(
+      adapter.resolveOrderIntent("intent-1", "accepted", invalid),
+      TypeError
+    );
+  }
 });
 
 
