@@ -267,7 +267,7 @@ app.post("/api/dhan/orders", async (c) => {
     { method: "POST", body: JSON.stringify(payload) },
     async (data, response) => {
       if (!reservation || !response.ok || !data || typeof data.orderId !== "string" ||
-          !/^\\d{1,32}$/.test(data.orderId) ||
+          !/^\d{1,32}$/.test(data.orderId) ||
           !["TRANSIT", "PENDING", "REJECTED", "CANCELLED", "PART_TRADED", "TRADED", "EXPIRED"].includes(data.orderStatus)) return;
       await reservation.storage.recordRiskBrokerObservation(reservation.correlationId, {
         brokerOrderId: data.orderId,
@@ -308,7 +308,7 @@ app.get("/api/dhan/risk-reservations/:correlationId/reconcile", async (c) => {
       data.transactionType === metadata.side &&
       data.quantity === metadata.quantity &&
       data.exchangeSegment === expectedSegment &&
-      typeof data.orderId === "string" && /^\\d{1,32}$/.test(data.orderId);
+      typeof data.orderId === "string" && /^\d{1,32}$/.test(data.orderId);
     if (!identityMatches) {
       return c.json({ error: "Broker evidence did not match the reserved order; reservation remains held" }, 409);
     }
