@@ -79,7 +79,7 @@ function normalizeUpstoxOrder(payload, expectedOrderId) {
     side: transactionType,
     observedStatus: parseOrderState(order.status),
     rawStatus: String(order.status),
-    observedAt: order.exchange_timestamp || order.order_timestamp || new Date().toISOString(),
+    observedAt: new Date().toISOString(),
     source: "broker-api"
   };
 }
@@ -107,7 +107,7 @@ function normalizeShoonyaOrder(payload, expectedOrderId) {
     side,
     observedStatus: parseOrderState(order.status),
     rawStatus: String(order.status),
-    observedAt: order.norentm || order.ordenttm || new Date().toISOString(),
+    observedAt: new Date().toISOString(),
     source: "broker-api"
   };
 }
@@ -120,6 +120,7 @@ export class UpstoxOrderReconciliationClient {
 
   async getOrder(brokerOrderId) {
     const id = requireIdentifier(brokerOrderId, "Upstox order ID");
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) throw new TypeError("Invalid Upstox order ID");
     const url = new URL("/v2/order/details", BROKER_ORIGINS.upstox);
     url.searchParams.set("order_id", id);
     const response = await this.fetchImpl(url, {
@@ -152,10 +153,13 @@ export class ShoonyaOrderReconciliationClient {
         method: "POST",
         headers: {
           Authorization: `Bearer ${this.accessToken}`,
-          "Content-Type": "text/plain",
+          "Content-Type": "application/x-www-form-urlencoded",
           Accept: "application/json"
         },
-        body: `jData=${encodeURIComponent(JSON.stringify({ uid: this.userId }))}`
+        body: new URLSearchParams({
+          jData: JSON.stringify({ uid: this.userId }),
+          jKey: this.accessToken
+        }).toString()
       }
     );
     if (!response || !response.ok) throw new BrokerReconciliationError("Shoonya order-book lookup failed");
