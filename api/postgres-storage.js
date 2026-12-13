@@ -124,7 +124,12 @@ export class PostgresTradeAdapter {
     if (status !== "accepted" && status !== "rejected") {
       throw new TypeError("Reconciliation must resolve to accepted or rejected");
     }
-    if (!authoritativeBrokerResponse || typeof authoritativeBrokerResponse !== "object") {
+    if (
+      !authoritativeBrokerResponse ||
+      typeof authoritativeBrokerResponse !== "object" ||
+      Array.isArray(authoritativeBrokerResponse) ||
+      Object.keys(authoritativeBrokerResponse).length === 0
+    ) {
       throw new TypeError("Authoritative broker reconciliation evidence is required");
     }
     const result = await this._pool().query(
