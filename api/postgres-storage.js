@@ -366,7 +366,7 @@ export class PostgresTradeAdapter {
       throw new TypeError("Invalid broker correlation ID");
     }
     if (!evidence || typeof evidence !== "object" || Array.isArray(evidence) ||
-        typeof evidence.brokerOrderId !== "string" || !/^\\d{1,32}$/.test(evidence.brokerOrderId) ||
+        typeof evidence.brokerOrderId !== "string" || !/^\d{1,32}$/.test(evidence.brokerOrderId) ||
         !["TRANSIT", "PENDING", "PART_TRADED", "TRADED", "REJECTED", "CANCELLED", "EXPIRED"].includes(evidence.status) ||
         !Number.isSafeInteger(evidence.filledQuantity) || evidence.filledQuantity < 0 ||
         typeof evidence.observedAt !== "string" || !Number.isFinite(Date.parse(evidence.observedAt))) {
