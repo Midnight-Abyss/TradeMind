@@ -128,6 +128,7 @@ test("Dhan reservation release requires broker-terminal zero-fill evidence and i
   const statements = [];
   let brokerStatus = "PENDING";
   let filledQuantity = 0;
+  let observationSource = "dhan-correlation-lookup";
   const pool = {
     async query() { return { rowCount: 0, rows: [] }; },
     async connect() {
@@ -141,7 +142,8 @@ test("Dhan reservation release requires broker-terminal zero-fill evidence and i
             return { rowCount: 1, rows: [{
               id: "reservation-1", account_scope: "dhan-primary",
               broker_status: brokerStatus, filled_quantity: filledQuantity,
-              broker_observed_at: new Date().toISOString()
+              broker_observed_at: new Date().toISOString(),
+              broker_observation_source: observationSource
             }] };
           }
           if (sql.includes("INSERT INTO trade_risk_reservation_audit")) return { rowCount: 1, rows: [] };
@@ -162,6 +164,11 @@ test("Dhan reservation release requires broker-terminal zero-fill evidence and i
     actor: "risk-operator-1", reason: "Manual release after verified terminal state"
   }), /recently reconciled/);
   filledQuantity = 0;
+  observationSource = "dhan-order-response";
+  await assert.rejects(adapter.releaseReconciledDhanReservation(correlationId, {
+    actor: "risk-operator-1", reason: "Manual release after verified terminal state"
+  }), /recently reconciled/);
+  observationSource = "dhan-correlation-lookup";
   assert.equal(await adapter.releaseReconciledDhanReservation(correlationId, {
     actor: "risk-operator-1", reason: "Broker confirms cancellation with no executed quantity"
   }), true);
