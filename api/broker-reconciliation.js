@@ -38,11 +38,10 @@ function requireToken(value) {
 function parseOrderState(status) {
   if (typeof status !== "string") throw new BrokerReconciliationError("Broker order has no status");
   const normalized = status.trim().toUpperCase().replace(/[ -]+/g, "_");
-  const accepted = new Set([
-    "OPEN", "COMPLETE", "COMPLETED", "PARTIALLY_FILLED", "PARTIAL",
-    "TRIGGER_PENDING", "PENDING", "PUT_ORDER_REQ_RECEIVED",
-    "VALIDATION_PENDING", "OPEN_PENDING", "AFTER_MARKET_ORDER_REQ_RECEIVED"
-  ]);
+  // The persistence layer has only accepted/rejected terminal outcomes.
+  // Only provider-complete orders may resolve as accepted; open, pending,
+  // partially filled, cancelled and unknown states remain unresolved.
+  const accepted = new Set(["COMPLETE", "COMPLETED"]);
   if (accepted.has(normalized)) return "accepted";
   if (normalized === "REJECTED") return "rejected";
   return "pending";
