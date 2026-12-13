@@ -23,3 +23,6 @@ Idempotent jobs, transaction semantics, account isolation, provider parity tests
 ## AWS emerging capability to evaluate
 
 - **Aurora DSQL (Mumbai):** AWS announced single-Region availability in ap-south-1 and later multi-Region cluster support in Mumbai/Singapore. Treat this as a separate compatibility experiment, not a drop-in replacement for the current PostgreSQL adapter. Validate migration support, transaction semantics, advisory-lock usage, isolation and broker reservation invariants before considering it for trading state. See https://aws.amazon.com/about-aws/whats-new/2026/05/amazon-aurora-dsql-five-additional-aws-regions/ and https://aws.amazon.com/about-aws/whats-new/2026/07/amazon-aurora-dsql-adds-multi-region-clusters-four-more-regions/.
+
+
+- **Lambda Durable Functions** are available in ap-south-1 and are a code-first option for checkpointed, retryable reconciliation orchestration. Compare them with Step Functions for multi-service workflows; keep the broker reconciliation worker read-only and the durable PostgreSQL reservation state authoritative. https://aws.amazon.com/about-aws/whats-new/2025/12/lambda-durable-functions-14-additional-regions/.
