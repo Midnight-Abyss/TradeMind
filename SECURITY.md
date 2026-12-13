@@ -30,3 +30,10 @@ This project is a software prototype, not a recommendation to trade. Live execut
 - `MAX_ORDER_QTY` defaults to one and is capped at 100; `MAX_ORDER_NOTIONAL` defaults to 5,000 account-currency units. Live orders must be LIMIT orders with a positive limit price until trusted market-price exposure checks exist.
 - `TRADE_KILL_SWITCH=true` blocks new orders and modifications. Per-position, daily-loss, open-order and instrument exposure limits plus broker reconciliation remain P1 work.
 - CI must never enable live execution or send orders to a broker.
+
+
+## Generic broker route status
+
+- The generic /api/trade/execute route is deliberately fail-closed for Upstox and Shoonya. These brokers do not share a verified generic /v2/orders contract.
+- Until broker-specific submit, order-book lookup and authoritative reconciliation adapters exist, the route returns HTTP 503 with executionSubmitted: false and makes no broker network request.
+- The dedicated Dhan router remains separate. Do not interpret generic route rejection as a broker rejection or as a persisted order intent.
