@@ -167,3 +167,12 @@ test("ExecutionEngine does not record broker-rejected orders as positions", asyn
   assert.match(result.reason, /RISK_REJECTED/);
   assert.equal(engine.positions.has("TEST"), false);
 });
+
+
+test("non-finite and non-positive prices are rejected in every execution mode", () => {
+  for (const price of [0, -1, NaN, Infinity, -Infinity]) {
+    assert.match(validateOrderRisk({ quantity: 1, price, orderType: "LIMIT" }), /positive finite number/);
+    assert.match(validateOrderRisk({ quantity: 1, price, orderType: "LIMIT" }, { live: true }), /positive finite number/);
+  }
+  assert.equal(validateOrderRisk({ quantity: 1, price: 10, orderType: "LIMIT" }), null);
+});
