@@ -1,78 +1,66 @@
-// TradeMind - Data Storage Layer with DuckDB
-// Persistent storage for trades, portfolio, strategies, market data
+// TradeMind storage boundary. No fake persistence or fabricated capital is exposed.
+export class StorageUnavailableError extends Error {
+  constructor(operation) {
+    super(`Trade storage is not configured; cannot ${operation}`);
+    this.name = "StorageUnavailableError";
+    this.code = "TRADE_STORAGE_UNAVAILABLE";
+  }
+}
 
-import { existsSync, mkdirSync } from 'fs';
-import { join } from 'path';
-
-const DB_PATH = '/home/workspace/TradeMind/data/trademind.duckdb';
-
-class TradeStorage {
-  constructor() {
-    this.db = null;
+export class TradeStorage {
+  constructor(adapter = null) {
+    this.adapter = adapter;
     this.ready = false;
   }
 
   async init() {
-    try {
-      // DuckDB would be initialized here
-      // For now, use JSON file storage as fallback
-      const dataDir = '/home/workspace/TradeMind/data';
-      if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
-      this.ready = true;
-    } catch (e) {
-      console.error('Storage init failed:', e);
+    this.ready = false;
+    if (!this.adapter || typeof this.adapter.init !== "function") return false;
+    await this.adapter.init();
+    this.ready = true;
+    return true;
+  }
+
+  _operation(name, args) {
+    if (!this.ready || !this.adapter || typeof this.adapter[name] !== "function") {
+      throw new StorageUnavailableError(name);
     }
+    return this.adapter[name](...args);
   }
 
-  // Trade logging
   async logTrade(trade) {
-    const entry = {
-      id: `T${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      ...trade
-    };
-    // In production: INSERT INTO trades VALUES (...)
-    console.log('Trade logged:', entry);
-    return entry;
+    if (!trade || typeof trade !== "object" || Array.isArray(trade)) {
+      throw new TypeError("Trade entry must be an object");
+    }
+    return this._operation("logTrade", [trade]);
   }
 
-  // Portfolio state
   async savePortfolio(portfolio) {
-    // In production: UPDATE portfolio SET ...
-    console.log('Portfolio saved');
+    if (!portfolio || typeof portfolio !== "object" || Array.isArray(portfolio)) {
+      throw new TypeError("Portfolio must be an object");
+    }
+    return this._operation("savePortfolio", [portfolio]);
   }
 
   async getPortfolio() {
-    // In production: SELECT * FROM portfolio
-    return {
-      cash: 100000,
-      positions: [],
-      equity: 100000,
-      dayPnL: 0,
-      totalPnL: 0
-    };
+    return this._operation("getPortfolio", []);
   }
 
-  // Strategy performance tracking
   async logSignal(signal) {
-    console.log('Signal logged:', signal);
+    if (!signal || typeof signal !== "object" || Array.isArray(signal)) {
+      throw new TypeError("Signal must be an object");
+    }
+    return this._operation("logSignal", [signal]);
   }
 
-  // Historical performance
   async getPerformance(days = 30) {
-    return {
-      totalTrades: 0,
-      winningTrades: 0,
-      losingTrades: 0,
-      winRate: 0,
-      totalPnL: 0,
-      sharpe: 0,
-      maxDrawdown: 0,
-      equityCurve: []
-    };
+    if (!Number.isSafeInteger(days) || days < 1 || days > 3650) {
+      throw new RangeError("Performance window must be between 1 and 3650 days");
+    }
+    return this._operation("getPerformance", [days]);
   }
 }
 
 const storage = new TradeStorage();
-export { storage, TradeStorage };
+export { storage };
 export default storage;

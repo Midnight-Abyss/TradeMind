@@ -47,6 +47,7 @@ No default live orders, no secrets in source, deterministic paper replay, risk l
 - [x] Treat broker error/rejection responses as rejected orders; do not record them as open positions.
 - [x] Size orders using a copied intent object so the caller's signal is not mutated.
 - [ ] Persist order intents and daily risk state; this slice remains an in-process control and is not a durable risk ledger.
+- [x] Remove the mock JSON-storage fallback and fabricated 100,000-unit portfolio balance. Storage operations now fail closed until an explicit adapter is initialized; durable SQLite/PostgreSQL implementation remains open.
 
 
 ## Implementation update — 2026-12-13
