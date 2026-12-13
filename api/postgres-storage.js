@@ -424,6 +424,51 @@ export class PostgresTradeAdapter {
     }
   }
 
+  async releaseReconciledDhanReservation(correlationId, { actor, reason } = {}) {
+    if (typeof correlationId !== "string" || !/^[a-f0-9]{24}$/.test(correlationId)) {
+      throw new TypeError("Invalid broker correlation ID");
+    }
+    if (typeof actor !== "string" || !/^[A-Za-z0-9._:-]{1,64}$/.test(actor) ||
+        typeof reason !== "string" || reason.trim().length < 8 || reason.length > 500) {
+      throw new TypeError("A valid operator identity and an 8-500 character release reason are required");
+    }
+    const client = await this._pool().connect();
+    try {
+      await client.query("BEGIN");
+      const found = await client.query(
+        `SELECT id, account_scope, broker_status, filled_quantity
+         FROM trade_risk_reservations
+         WHERE correlation_id = $1 AND status = 'held' FOR UPDATE`,
+        [correlationId]
+      );
+      if (!found.rowCount) throw new Error("Held Dhan reservation not found");
+      const reservation = found.rows[0];
+      if (!["REJECTED", "CANCELLED", "EXPIRED"].includes(reservation.broker_status) ||
+          Number(reservation.filled_quantity) !== 0) {
+        throw new Error("Only broker-confirmed rejected, cancelled or expired orders with zero fills may release reserved capacity");
+      }
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `trade-risk:${reservation.account_scope}`
+      ]);
+      await client.query(
+        "UPDATE trade_risk_reservations SET status = 'released', updated_at = NOW() WHERE id = $1 AND status = 'held'",
+        [reservation.id]
+      );
+      await client.query(
+        `INSERT INTO trade_risk_reservation_audit(reservation_id, action, actor, reason)
+         VALUES ($1, 'released', $2, $3)`,
+        [reservation.id, actor, reason.trim()]
+      );
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async releaseRiskReservation(id, { actor, reason } = {}) {
     if (typeof id !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(id)) {
       throw new TypeError("Invalid risk reservation ID");
