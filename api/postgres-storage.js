@@ -436,7 +436,11 @@ export class PostgresTradeAdapter {
     try {
       await client.query("BEGIN");
       const found = await client.query(
-        `SELECT id, account_scope, broker_status, filled_quantity, broker_observed_at
+        `SELECT id, account_scope, broker_status, filled_quantity, broker_observed_at,
+                (SELECT evidence->>'source'
+                 FROM trade_risk_reservation_observations
+                 WHERE reservation_id = trade_risk_reservations.id
+                 ORDER BY observed_at DESC, id DESC LIMIT 1) AS broker_observation_source
          FROM trade_risk_reservations
          WHERE correlation_id = $1 AND status = 'held' FOR UPDATE`,
         [correlationId]
@@ -445,6 +449,7 @@ export class PostgresTradeAdapter {
       const reservation = found.rows[0];
       const observedAt = Date.parse(reservation.broker_observed_at);
       if (!["REJECTED", "CANCELLED", "EXPIRED"].includes(reservation.broker_status) ||
+          reservation.broker_observation_source !== "dhan-correlation-lookup" ||
           Number(reservation.filled_quantity) !== 0 ||
           !Number.isFinite(observedAt) || observedAt > Date.now() + 30_000 ||
           Date.now() - observedAt > 5 * 60_000) {
