@@ -33,7 +33,7 @@ Separate market research, paper simulation and broker execution. Protect credent
 3. Add multi-agent strategy research only after deterministic evaluation and risk gates are complete.
 
 ## Non-linear implementation workflow
-Work on sandbox and test infrastructure while live-risk features are blocked. Complete one adapter or risk-control slice at a time, verify with deterministic fixtures, document, and commit to `master`. Never turn on live trading as part of CI.
+Work on sandbox and test infrastructure while live-risk features are blocked. Complete one adapter or risk-control slice at a time, verify with deterministic fixtures, document, and commit to `main`. Never turn on live trading as part of CI.
 
 ## Exit criteria
 No default live orders, no secrets in source, deterministic paper replay, risk limits enforced at the final order boundary, and reconciliation evidence for every order.
@@ -96,3 +96,16 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Tightened the explicit order-intent reconciliation primitive: evidence must identify the same supported broker, a bounded broker order ID, a matching observed terminal status, a parseable observation timestamp, and the fixed broker-API evidence source.
 - The conditional database update now binds the intent to its broker as well as its current state.
 - This validates the shape and consistency of supplied evidence; it does not fetch or cryptographically attest to broker data. A trusted broker-specific reconciliation adapter remains required before live execution.
+
+
+## Implementation update — 2026-12-14 (read-only broker reconciliation)
+
+- Added separate Upstox and Shoonya read-only order lookup clients using their documented, non-interchangeable API contracts.
+- Upstox lookup uses the authenticated `GET /v2/order/details?order_id=...` endpoint. Shoonya lookup uses its `POST /NorenWClientAPI/OrderBook` form request and selects exactly one matching Noren order ID.
+- Normalized evidence includes broker order ID, symbol, requested quantity, side, normalized status, raw provider status, observation timestamp and source.
+- Added `reconcileOrderIntent()` to compare the provider record with the durable intent before attempting resolution.
+- PostgreSQL repeats the broker, symbol, side and quantity match in the conditional update. This prevents callers from resolving an intent using evidence for a different order.
+- Only provider `COMPLETE` and `REJECTED` states resolve. Open, pending, partially filled, cancelled, missing, ambiguous and unknown states remain unresolved.
+- Tests cover both provider request contracts, mismatched IDs, provider errors, duplicate Shoonya matches, pending states, order mismatch and intent binding.
+- This remains read-only reconciliation. No order submission, modification, cancellation, portfolio mutation, exposure accounting or financial ledger posting is introduced. Generic Upstox/Shoonya live execution remains disabled.
+- Remaining P0: provider-specific submission semantics, durable client correlation identifiers, crash-safe submission workflow, broker-specific exposure reconciliation, and an audited operator workflow for ambiguous outcomes.
