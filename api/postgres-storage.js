@@ -75,8 +75,29 @@ export class PostgresTradeAdapter {
         notional NUMERIC(24, 8) NOT NULL CHECK (notional > 0),
         status TEXT NOT NULL CHECK (status IN ('held', 'released')),
         metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        correlation_id TEXT UNIQUE,
+        broker_order_id TEXT,
+        broker_status TEXT,
+        filled_quantity INTEGER NOT NULL DEFAULT 0 CHECK (filled_quantity >= 0),
+        broker_observed_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      ALTER TABLE trade_risk_reservations ADD COLUMN IF NOT EXISTS correlation_id TEXT;
+      ALTER TABLE trade_risk_reservations ADD COLUMN IF NOT EXISTS broker_order_id TEXT;
+      ALTER TABLE trade_risk_reservations ADD COLUMN IF NOT EXISTS broker_status TEXT;
+      ALTER TABLE trade_risk_reservations ADD COLUMN IF NOT EXISTS filled_quantity INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE trade_risk_reservations ADD COLUMN IF NOT EXISTS broker_observed_at TIMESTAMPTZ;
+      CREATE UNIQUE INDEX IF NOT EXISTS trade_risk_reservations_correlation_id_uidx
+        ON trade_risk_reservations(correlation_id) WHERE correlation_id IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS trade_risk_reservation_observations (
+        id BIGSERIAL PRIMARY KEY,
+        reservation_id TEXT NOT NULL REFERENCES trade_risk_reservations(id),
+        broker_order_id TEXT NOT NULL,
+        broker_status TEXT NOT NULL,
+        filled_quantity INTEGER NOT NULL CHECK (filled_quantity >= 0),
+        evidence JSONB NOT NULL,
+        observed_at TIMESTAMPTZ NOT NULL
       );
       CREATE INDEX IF NOT EXISTS trade_risk_reservations_account_status_idx
         ON trade_risk_reservations(account_scope, status);
@@ -239,7 +260,8 @@ export class PostgresTradeAdapter {
     notional,
     maxAccountNotional,
     maxInstrumentNotional,
-    metadata = {}
+    metadata = {},
+    correlationId
   }) {
     const pool = this._pool();
     if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
@@ -258,6 +280,10 @@ export class PostgresTradeAdapter {
     }
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
       throw new TypeError("Risk reservation metadata must be an object");
+    }
+    if (correlationId !== undefined &&
+        (typeof correlationId !== "string" || !/^[a-f0-9]{24}$/.test(correlationId))) {
+      throw new TypeError("Invalid broker correlation ID");
     }
 
     const client = await pool.connect();
@@ -303,9 +329,9 @@ export class PostgresTradeAdapter {
       const id = randomUUID();
       await client.query(
         `INSERT INTO trade_risk_reservations
-           (id, idempotency_key, account_scope, instrument_key, notional, status, metadata)
-         VALUES ($1, $2, $3, $4, $5, 'held', $6::jsonb)`,
-        [id, idempotencyKey, accountScope, instrumentKey, notional, JSON.stringify(metadata)]
+           (id, idempotency_key, account_scope, instrument_key, notional, status, metadata, correlation_id)
+         VALUES ($1, $2, $3, $4, $5, 'held', $6::jsonb, $7)`,
+        [id, idempotencyKey, accountScope, instrumentKey, notional, JSON.stringify(metadata), correlationId ?? null]
       );
       await client.query(
         `INSERT INTO trade_risk_reservation_audit(reservation_id, action, actor, reason)
@@ -314,6 +340,63 @@ export class PostgresTradeAdapter {
       );
       await client.query("COMMIT");
       return { id, status: "held", idempotent: false };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async getRiskReservationByCorrelationId(correlationId) {
+    if (typeof correlationId !== "string" || !/^[a-f0-9]{24}$/.test(correlationId)) {
+      throw new TypeError("Invalid broker correlation ID");
+    }
+    const result = await this._pool().query(
+      `SELECT id, account_scope, instrument_key, notional::text, status, metadata,
+              correlation_id, broker_order_id, broker_status, filled_quantity, broker_observed_at
+       FROM trade_risk_reservations WHERE correlation_id = $1`,
+      [correlationId]
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async recordRiskBrokerObservation(correlationId, evidence) {
+    if (typeof correlationId !== "string" || !/^[a-f0-9]{24}$/.test(correlationId)) {
+      throw new TypeError("Invalid broker correlation ID");
+    }
+    if (!evidence || typeof evidence !== "object" || Array.isArray(evidence) ||
+        typeof evidence.brokerOrderId !== "string" || !/^\\d{1,32}$/.test(evidence.brokerOrderId) ||
+        !["TRANSIT", "PENDING", "PART_TRADED", "TRADED", "REJECTED", "CANCELLED", "EXPIRED"].includes(evidence.status) ||
+        !Number.isSafeInteger(evidence.filledQuantity) || evidence.filledQuantity < 0 ||
+        typeof evidence.observedAt !== "string" || !Number.isFinite(Date.parse(evidence.observedAt))) {
+      throw new TypeError("Invalid Dhan broker observation");
+    }
+    const client = await this._pool().connect();
+    try {
+      await client.query("BEGIN");
+      const found = await client.query(
+        "SELECT id FROM trade_risk_reservations WHERE correlation_id = $1 AND status = 'held' FOR UPDATE",
+        [correlationId]
+      );
+      if (!found.rowCount) throw new Error("Held risk reservation not found");
+      const reservationId = found.rows[0].id;
+      await client.query(
+        `UPDATE trade_risk_reservations
+         SET broker_order_id = $2, broker_status = $3, filled_quantity = $4,
+             broker_observed_at = $5::timestamptz, updated_at = NOW()
+         WHERE id = $1 AND status = 'held'`,
+        [reservationId, evidence.brokerOrderId, evidence.status, evidence.filledQuantity, evidence.observedAt]
+      );
+      await client.query(
+        `INSERT INTO trade_risk_reservation_observations
+           (reservation_id, broker_order_id, broker_status, filled_quantity, evidence, observed_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::timestamptz)`,
+        [reservationId, evidence.brokerOrderId, evidence.status, evidence.filledQuantity,
+          JSON.stringify(evidence), evidence.observedAt]
+      );
+      await client.query("COMMIT");
+      return true;
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;
