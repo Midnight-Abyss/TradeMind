@@ -436,16 +436,19 @@ export class PostgresTradeAdapter {
     try {
       await client.query("BEGIN");
       const found = await client.query(
-        `SELECT id, account_scope, broker_status, filled_quantity
+        `SELECT id, account_scope, broker_status, filled_quantity, broker_observed_at
          FROM trade_risk_reservations
          WHERE correlation_id = $1 AND status = 'held' FOR UPDATE`,
         [correlationId]
       );
       if (!found.rowCount) throw new Error("Held Dhan reservation not found");
       const reservation = found.rows[0];
+      const observedAt = Date.parse(reservation.broker_observed_at);
       if (!["REJECTED", "CANCELLED", "EXPIRED"].includes(reservation.broker_status) ||
-          Number(reservation.filled_quantity) !== 0) {
-        throw new Error("Only broker-confirmed rejected, cancelled or expired orders with zero fills may release reserved capacity");
+          Number(reservation.filled_quantity) !== 0 ||
+          !Number.isFinite(observedAt) || observedAt > Date.now() + 30_000 ||
+          Date.now() - observedAt > 5 * 60_000) {
+        throw new Error("Only recently reconciled rejected, cancelled or expired orders with zero fills may release reserved capacity");
       }
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
         `trade-risk:${reservation.account_scope}`
