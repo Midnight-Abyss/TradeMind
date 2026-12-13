@@ -66,7 +66,12 @@ test("PostgreSQL adapter permits explicit reconciliation of ambiguous order inte
 
 
 test("PostgreSQL adapter rejects malformed order intents before persistence", async () => {
-  const pool = { async query() { throw new Error("invalid intent reached database"); } };
+  const pool = {
+    async query(sql) {
+      if (sql.includes("CREATE TABLE")) return { rowCount: 0, rows: [] };
+      throw new Error("invalid intent reached database");
+    }
+  };
   const adapter = new PostgresTradeAdapter({ pool });
   await adapter.init();
   const valid = {
