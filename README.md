@@ -266,3 +266,8 @@ Dhan live order submissions now derive a stable 24-character correlation ID from
 The authenticated read-only endpoint `GET /api/dhan/risk-reservations/:correlationId/reconcile` queries Dhan's order-by-correlation-ID endpoint, verifies correlation ID, security ID, exchange segment, side and quantity against the stored reservation, then appends a broker observation. The observation history is durable. Fill quantities cannot decrease, broker order IDs cannot change, and terminal broker states cannot regress.
 
 **Capacity is never automatically released by reconciliation.** A separate `POST /api/dhan/risk-reservations/:correlationId/release` endpoint requires both application authentication and a distinct `TRADE_RISK_OPERATOR_TOKEN`. The server-configured `TRADE_RISK_OPERATOR_ID` is written to the audit record. PostgreSQL permits release only after a broker observation from the last five minutes confirms `REJECTED`, `CANCELLED` or `EXPIRED` with zero fills. Partial fills and completed trades remain held; this endpoint does not create positions or a financial ledger. Dhan order lookup reference: [DhanHQ Orders API](https://dhanhq.co/docs/v1/orders/).
+
+
+## Risk reservation safety boundary
+
+Durable pending-order reservations are persisted in PostgreSQL and serialized per account. Dhan reservations require broker-correlated observations and may only be released through the reconciliation-specific path; generic operator release is blocked for Dhan-tagged reservations. This is not a complete portfolio-risk ledger: positions, fills-to-exposure accounting, daily P&L limits, and production broker reconciliation remain open. Live trading should remain disabled until those controls and operational recovery are independently validated.
