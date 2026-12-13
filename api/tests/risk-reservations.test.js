@@ -51,13 +51,13 @@ function createPool() {
               actor: params[1] ?? "system", reason: params[2] ?? "Pre-submission risk capacity reserved" });
             return { rowCount: 1, rows: [] };
           }
-          if (sql.includes("SELECT account_scope FROM trade_risk_reservations")) {
+          if (sql.includes("SELECT account_scope, metadata FROM trade_risk_reservations")) {
             const row = reservations.get(params[0]);
-            return { rowCount: row ? 1 : 0, rows: row ? [{ account_scope: row.account_scope }] : [] };
+            return { rowCount: row ? 1 : 0, rows: row ? [{ account_scope: row.account_scope, metadata: row.metadata }] : [] };
           }
-          if (sql.includes("SELECT status FROM trade_risk_reservations")) {
+          if (sql.includes("SELECT status, metadata FROM trade_risk_reservations")) {
             const row = reservations.get(params[0]);
-            return { rowCount: row ? 1 : 0, rows: row ? [{ status: row.status }] : [] };
+            return { rowCount: row ? 1 : 0, rows: row ? [{ status: row.status, metadata: row.metadata }] : [] };
           }
           if (sql.includes("UPDATE trade_risk_reservations SET status = 'released'")) {
             const row = reservations.get(params[0]);
@@ -162,4 +162,26 @@ test("risk reservations reject malformed scope, identifiers, notional and limits
   for (const value of invalid) {
     await assert.rejects(adapter.reserveRiskCapacity(value), TypeError);
   }
+});
+
+
+test("generic operator release cannot bypass Dhan broker reconciliation", async () => {
+  const pool = createPool();
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+  const reservation = await adapter.reserveRiskCapacity({
+    ...limits,
+    idempotencyKey: "risk-reservation-dhan-01",
+    metadata: { broker: "dhan", quantity: 1 }
+  });
+  await assert.rejects(
+    adapter.releaseRiskReservation(reservation.id, {
+      actor: "operator-1",
+      reason: "Operator requests release without broker evidence"
+    }),
+    (error) => error instanceof RiskReservationConflictError &&
+      /broker reconciliation/.test(error.message)
+  );
+  assert.equal(pool.reservations.get(reservation.id).status, "held");
+  assert.equal(pool.audit.filter(item => item.action === "released").length, 0);
 });
