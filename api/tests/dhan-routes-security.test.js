@@ -110,6 +110,14 @@ test("Dhan order defaults to sandbox and ignores client-supplied broker credenti
       assert.equal(calls[0].url, "https://sandbox.dhan.co/v2/orders");
       assert.equal(calls[0].options.headers.dhanClientId, "server-client");
       assert.equal(calls[0].options.headers["access-token"], "server-broker-secret");
+      const brokerPayload = JSON.parse(calls[0].options.body);
+      assert.equal(brokerPayload.dhanClientId, "server-client");
+      assert.equal(brokerPayload.exchangeSegment, "NSE_EQ");
+      assert.equal(brokerPayload.securityId, "2885");
+      assert.equal(brokerPayload.quantity, "2");
+      assert.equal(brokerPayload.validity, "DAY");
+      assert.equal(Object.hasOwn(brokerPayload, "symbolToken"), false);
+      assert.equal(Object.hasOwn(brokerPayload, "exchange"), false);
     });
   });
 });
