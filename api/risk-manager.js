@@ -1,7 +1,11 @@
 // Deterministic pre-trade risk gate shared by broker adapters and HTTP routes.
 
 function configuredMaxQuantity(env) {
-  const parsed = Number.parseInt(env.MAX_ORDER_QTY || "1", 10);
+  const raw = env.MAX_ORDER_QTY ?? "1";
+  // Reject partial numeric strings ("5shares", "2.5") rather than silently
+  // interpreting their integer prefix as an approved exposure limit.
+  if (!/^[0-9]+$/.test(String(raw))) return 1;
+  const parsed = Number(raw);
   return Number.isSafeInteger(parsed) ? Math.min(100, Math.max(1, parsed)) : 1;
 }
 
