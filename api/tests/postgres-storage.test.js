@@ -62,7 +62,10 @@ test("PostgreSQL adapter permits explicit reconciliation of ambiguous order inte
       brokerOrderId: "b-1",
       observedStatus: "accepted",
       observedAt: "2026-12-13T12:00:00.000Z",
-      source: "broker-api"
+      source: "broker-api",
+      symbol: "TEST",
+      quantity: 1,
+      side: "BUY"
     }
   ), true);
   assert.match(statements.at(-1).sql, /status IN \('created', 'reconciliation_required'\)/);
@@ -86,7 +89,10 @@ test("PostgreSQL reconciliation rejects incomplete or mismatched provider eviden
     brokerOrderId: "broker-order-1",
     observedStatus: "accepted",
     observedAt: "2026-12-13T12:00:00.000Z",
-    source: "broker-api"
+    source: "broker-api",
+    symbol: "TEST",
+    quantity: 1,
+    side: "BUY"
   };
   await assert.rejects(
     adapter.resolveOrderIntent("intent-1", "accepted", { ...base, broker: "shoonya" }),
