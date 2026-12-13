@@ -15,6 +15,10 @@ export class TradeStorage {
 
   async init() {
     this.ready = false;
+    if (!this.adapter && process.env.DATABASE_URL) {
+      const { createPostgresAdapter } = await import("./postgres-storage.js");
+      this.adapter = createPostgresAdapter({ connectionString: process.env.DATABASE_URL });
+    }
     if (!this.adapter || typeof this.adapter.init !== "function") return false;
     await this.adapter.init();
     this.ready = true;
@@ -58,6 +62,24 @@ export class TradeStorage {
       throw new RangeError("Performance window must be between 1 and 3650 days");
     }
     return this._operation("getPerformance", [days]);
+  }
+
+  async createOrderIntent(intent) {
+    if (!intent || typeof intent !== "object" || Array.isArray(intent)) {
+      throw new TypeError("Order intent must be an object");
+    }
+    if (typeof intent.idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(intent.idempotencyKey)) {
+      throw new TypeError("A valid Idempotency-Key is required");
+    }
+    return this._operation("createOrderIntent", [intent]);
+  }
+
+  async updateOrderIntent(id, status, response = null) {
+    if (typeof id !== "string" || !id) throw new TypeError("Order intent ID is required");
+    if (!["accepted", "rejected", "reconciliation_required"].includes(status)) {
+      throw new TypeError("Invalid order intent status");
+    }
+    return this._operation("updateOrderIntent", [id, status, response]);
   }
 }
 
