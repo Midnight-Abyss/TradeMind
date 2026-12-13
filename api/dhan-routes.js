@@ -224,12 +224,12 @@ app.post("/api/dhan/orders", async (c) => {
   );
   if (riskError) return c.json({ error: riskError }, 403);
 
+  let reservation = null;
   if (isLiveTradingEnabled()) {
     const idempotencyKey = c.req.header("Idempotency-Key") || "";
     if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
       return c.json({ error: "A valid Idempotency-Key header (16-128 safe characters) is required for live orders" }, 400);
     }
-    let reservation;
     try {
       // Persist the correlation ID before submission so an ambiguous response
       // can be recovered through Dhan's read-only external-correlation lookup.
