@@ -1,4 +1,7 @@
-# TradeMind AI - Complete System Documentation
+# Rowan
+
+A multi-agent market research, strategy testing, and trading system.
+
 
 ## Architecture Overview
 
