@@ -73,3 +73,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Resolution requires a non-empty authoritative broker response object; terminal outcomes cannot be silently overwritten.
 - This is a storage primitive, not an operator-facing reconciliation workflow. A trusted operator/service must obtain broker-side evidence before calling it. No automatic retry or live-order activation is introduced.
 - Remaining P0: persist daily and per-position exposure limits, implement broker-side reconciliation retrieval, and validate crash recovery against a paper account.
+
+
+## Implementation update — 2026-12-13 (durable intent validation)
+
+- The PostgreSQL adapter now validates the idempotency key, supported generic broker, symbol, side, quantity, order type and price semantics before inserting an order intent.
+- Validation is enforced at the persistence boundary as well as the API boundary, so direct adapter callers cannot persist malformed order intents.
+- Regression tests cover invalid identifiers, broker names, sides, quantities, order types and non-finite limit prices.
+- This does not introduce a broker adapter, order execution, or exposure ledger; those remain separate roadmap items.
