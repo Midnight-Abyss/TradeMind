@@ -84,6 +84,9 @@ function normalizeUpstoxOrder(payload, expectedOrderId) {
 }
 
 function normalizeShoonyaOrder(payload, expectedOrderId) {
+  if (payload && !Array.isArray(payload) && payload.stat === "Not_Ok") {
+    throw new BrokerReconciliationError("Shoonya rejected the order-book request");
+  }
   if (!Array.isArray(payload)) {
     throw new BrokerReconciliationError("Shoonya order book response is not an array");
   }
@@ -151,7 +154,6 @@ export class ShoonyaOrderReconciliationClient {
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${this.accessToken}`,
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "application/json"
         },
