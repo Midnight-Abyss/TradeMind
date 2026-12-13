@@ -16,7 +16,7 @@ const allowedOrigins = new Set(
 );
 app.use('*', cors({
   origin: (origin) => allowedOrigins.has(origin) ? origin : undefined,
-  allowHeaders: ['Content-Type', 'Authorization'],
+  allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
   allowMethods: ['GET', 'POST', 'OPTIONS'],
   maxAge: 600
 }));
