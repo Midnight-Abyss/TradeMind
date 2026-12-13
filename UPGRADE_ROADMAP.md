@@ -161,3 +161,8 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 
 - Tightened the Dhan reservation-release boundary: a recent terminal/zero-fill broker observation is no longer sufficient if it came only from the initial order-submit response. Release now requires the latest persisted observation to originate from the authenticated read-only correlation lookup, in addition to exact correlation binding, terminal REJECTED/CANCELLED/EXPIRED status, zero cumulative fills, freshness and operator attribution.
 - Added regression coverage proving an initial submit response cannot release reserved capacity while a correlation lookup can. This reduces the risk of treating an incomplete or stale submit response as authoritative cancellation evidence.
+
+
+## Cloud experimentation plan — 2026-12-14
+
+A project-specific alternatives matrix and prioritized, non-linear implementation path is maintained in [docs/EXPERIMENTAL_ALTERNATIVES.md](docs/EXPERIMENTAL_ALTERNATIVES.md). The plan separates low-risk local contract work, opt-in cloud prototypes, and production-only validation. No paid AWS resources or external provider accounts were provisioned as part of this planning commit. Local/offline behavior remains the baseline; provider migrations require parity tests and explicit operational approval.
