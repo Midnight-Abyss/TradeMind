@@ -5,7 +5,6 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { timingSafeEqual } from 'node:crypto';
 import { validateOrderRisk } from './risk-manager.js';
-import storage from './storage.js';
 
 const app = new Hono();
 const allowedOrigins = new Set(
