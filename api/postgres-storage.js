@@ -158,7 +158,7 @@ export class PostgresTradeAdapter {
     if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) {
       throw new TypeError("Broker reconciliation evidence is required");
     }
-    const { broker, brokerOrderId, observedStatus, observedAt, source } = evidence;
+    const { broker, brokerOrderId, observedStatus, observedAt, source, symbol, quantity, side } = evidence;
     if (!["upstox", "shoonya"].includes(broker)) {
       throw new TypeError("Evidence must identify a supported broker");
     }
@@ -167,6 +167,11 @@ export class PostgresTradeAdapter {
     }
     if (observedStatus !== status) {
       throw new TypeError("Observed broker status must match the requested resolution");
+    }
+    if (typeof symbol !== "string" || !/^[A-Za-z0-9._-]{1,32}$/.test(symbol) ||
+        !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000 ||
+        !["BUY", "SELL"].includes(side)) {
+      throw new TypeError("Evidence must include the observed symbol, quantity and side");
     }
     if (source !== "broker-api") {
       throw new TypeError("Reconciliation evidence must originate from the broker API");
@@ -177,8 +182,11 @@ export class PostgresTradeAdapter {
     const result = await this._pool().query(
       `UPDATE trade_order_intents
        SET status = $2, broker_response = $3::jsonb, updated_at = NOW()
-       WHERE id = $1 AND broker = $4 AND status IN ('created', 'reconciliation_required')`,
-      [id, status, JSON.stringify(evidence), broker]
+       WHERE id = $1 AND broker = $4 AND status IN ('created', 'reconciliation_required')
+         AND order_data->>'symbol' = $5
+         AND (order_data->>'qty')::integer = $6
+         AND order_data->>'action' = $7`,
+      [id, status, JSON.stringify(evidence), broker, symbol, quantity, side]
     );
     if (result.rowCount !== 1) throw new Error("Order intent missing, broker mismatch, or already resolved");
     return true;
