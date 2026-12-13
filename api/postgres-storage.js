@@ -484,7 +484,7 @@ export class PostgresTradeAdapter {
     try {
       await client.query("BEGIN");
       const lookup = await client.query(
-        "SELECT account_scope FROM trade_risk_reservations WHERE id = $1",
+        "SELECT account_scope, metadata FROM trade_risk_reservations WHERE id = $1",
         [id]
       );
       if (!lookup.rowCount) throw new Error("Risk reservation not found");
@@ -492,14 +492,22 @@ export class PostgresTradeAdapter {
         `trade-risk:${lookup.rows[0].account_scope}`
       ]);
       const locked = await client.query(
-        "SELECT status FROM trade_risk_reservations WHERE id = $1 FOR UPDATE",
+        "SELECT status, metadata FROM trade_risk_reservations WHERE id = $1 FOR UPDATE",
         [id]
       );
       if (!locked.rowCount || locked.rows[0].status !== "held") {
         throw new RiskReservationConflictError("Risk reservation is missing or no longer held");
       }
+      // Dhan reservations can only be released by the broker-evidence path.
+      // A generic operator release must never bypass terminal-state, zero-fill,
+      // freshness, and correlation checks enforced by releaseReconciledDhanReservation.
+      if (locked.rows[0].metadata?.broker === "dhan") {
+        throw new RiskReservationConflictError(
+          "Dhan reservations require recent broker reconciliation before release"
+        );
+      }
       await client.query(
-        "UPDATE trade_risk_reservations SET status = 'released', updated_at = NOW() WHERE id = $1 AND status = 'held'",
+        "UPDATE trade_risk_reservations SET status = 'released', updated_at = NOW() WHERE id = $1 AND status = 'held' AND COALESCE(metadata->>'broker', '') <> 'dhan'",
         [id]
       );
       await client.query(
