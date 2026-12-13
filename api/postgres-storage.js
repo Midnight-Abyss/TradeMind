@@ -369,6 +369,7 @@ export class PostgresTradeAdapter {
         typeof evidence.brokerOrderId !== "string" || !/^\d{1,32}$/.test(evidence.brokerOrderId) ||
         !["TRANSIT", "PENDING", "PART_TRADED", "TRADED", "REJECTED", "CANCELLED", "EXPIRED"].includes(evidence.status) ||
         !Number.isSafeInteger(evidence.filledQuantity) || evidence.filledQuantity < 0 ||
+        !["dhan-order-response", "dhan-correlation-lookup"].includes(evidence.source) ||
         typeof evidence.observedAt !== "string" || !Number.isFinite(Date.parse(evidence.observedAt))) {
       throw new TypeError("Invalid Dhan broker observation");
     }
@@ -376,11 +377,29 @@ export class PostgresTradeAdapter {
     try {
       await client.query("BEGIN");
       const found = await client.query(
-        "SELECT id FROM trade_risk_reservations WHERE correlation_id = $1 AND status = 'held' FOR UPDATE",
+        `SELECT id, broker_order_id, broker_status, filled_quantity, metadata
+         FROM trade_risk_reservations
+         WHERE correlation_id = $1 AND status = 'held' FOR UPDATE`,
         [correlationId]
       );
       if (!found.rowCount) throw new Error("Held risk reservation not found");
-      const reservationId = found.rows[0].id;
+      const current = found.rows[0];
+      const requestedQuantity = current.metadata?.quantity;
+      if (!Number.isSafeInteger(requestedQuantity) || evidence.filledQuantity > requestedQuantity) {
+        throw new TypeError("Observed fill quantity exceeds the reserved order quantity");
+      }
+      const terminal = new Set(["TRADED", "REJECTED", "CANCELLED", "EXPIRED"]);
+      if (current.broker_status && terminal.has(current.broker_status) &&
+          evidence.status !== current.broker_status) {
+        throw new Error("Broker observation cannot regress or replace a terminal order state");
+      }
+      if (evidence.filledQuantity < Number(current.filled_quantity || 0)) {
+        throw new Error("Broker observation cannot reduce cumulative filled quantity");
+      }
+      if (current.broker_order_id && current.broker_order_id !== evidence.brokerOrderId) {
+        throw new Error("Broker correlation ID resolved to a different order ID");
+      }
+      const reservationId = current.id;
       await client.query(
         `UPDATE trade_risk_reservations
          SET broker_order_id = $2, broker_status = $3, filled_quantity = $4,
