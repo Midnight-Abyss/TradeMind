@@ -123,3 +123,48 @@ test("Dhan observation storage rejects fill regression, terminal-state regressio
     ...base, status: "PENDING"
   }), /terminal order state/);
 });
+
+test("Dhan reservation release requires broker-terminal zero-fill evidence and is audited", async () => {
+  const statements = [];
+  let brokerStatus = "REJECTED";
+  let filledQuantity = 0;
+  const pool = {
+    async query() { return { rowCount: 0, rows: [] }; },
+    async connect() {
+      return {
+        async query(sql, params = []) {
+          statements.push({ sql, params });
+          if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql) ||
+              sql.includes("pg_advisory_xact_lock") ||
+              sql.includes("UPDATE trade_risk_reservations")) return { rowCount: 1, rows: [] };
+          if (sql.includes("SELECT id, account_scope, broker_status")) {
+            return { rowCount: 1, rows: [{
+              id: "reservation-1", account_scope: "dhan-primary",
+              broker_status: brokerStatus, filled_quantity: filledQuantity
+            }] };
+          }
+          if (sql.includes("INSERT INTO trade_risk_reservation_audit")) return { rowCount: 1, rows: [] };
+          throw new Error("Unexpected SQL: " + sql);
+        },
+        release() {}
+      };
+    }
+  };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+  await assert.rejects(adapter.releaseReconciledDhanReservation(correlationId, {
+    actor: "risk-operator-1", reason: "Manual release after verified terminal state"
+  }), /only broker-confirmed/);
+  brokerStatus = "CANCELLED";
+  filledQuantity = 1;
+  await assert.rejects(adapter.releaseReconciledDhanReservation(correlationId, {
+    actor: "risk-operator-1", reason: "Manual release after verified terminal state"
+  }), /only broker-confirmed/);
+  filledQuantity = 0;
+  assert.equal(await adapter.releaseReconciledDhanReservation(correlationId, {
+    actor: "risk-operator-1", reason: "Broker confirms cancellation with no executed quantity"
+  }), true);
+  assert.ok(statements.some(item => item.sql.includes("INSERT INTO trade_risk_reservation_audit") &&
+    item.params[1] === "risk-operator-1"));
+  assert.equal(statements.at(-1).sql, "COMMIT");
+});
