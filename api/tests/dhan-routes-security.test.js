@@ -12,7 +12,11 @@ const ENV_KEYS = [
   "TRADEMIND_LIVE_TRADING_ACK",
   "TRADE_KILL_SWITCH",
   "MAX_ORDER_NOTIONAL",
-  "MAX_ORDER_QTY"
+  "MAX_ORDER_QTY",
+  "DATABASE_URL",
+  "MAX_PENDING_ORDER_NOTIONAL",
+  "MAX_PENDING_INSTRUMENT_NOTIONAL",
+  "TRADE_RISK_ACCOUNT_SCOPE"
 ];
 
 async function withEnv(values, callback) {
@@ -110,7 +114,7 @@ test("Dhan order defaults to sandbox and ignores client-supplied broker credenti
   });
 });
 
-test("Dhan live order routing requires all explicit live gates", async () => {
+test("Dhan live order routing requires durable risk storage before broker submission", async () => {
   await withEnv({
     TRADEMIND_API_TOKEN: "app-secret",
     DHAN_CLIENT_ID: "server-client",
@@ -122,9 +126,14 @@ test("Dhan live order routing requires all explicit live gates", async () => {
     MAX_ORDER_QTY: "5"
   }, async () => {
     await withFetch(async (calls) => {
-      const response = await orderRequest("Bearer app-secret", { ...orderBody, orderType: "LIMIT", price: 100 });
-      assert.equal(response.status, 200);
-      assert.equal(calls[0].url, "https://api.dhan.co/v2/orders");
+      const response = await orderRequest(
+        "Bearer app-secret",
+        { ...orderBody, orderType: "LIMIT", price: 100 },
+        { "Idempotency-Key": "live-order-request-0001" }
+      );
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).code, "DURABLE_RISK_UNAVAILABLE");
+      assert.equal(calls.length, 0);
     });
   });
 });
