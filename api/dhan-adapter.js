@@ -23,9 +23,10 @@ const DHAN_CONFIG = {
 };
 
 export class DhanAdapter {
-  constructor(clientId, accessToken, isSandbox = true) {
+  constructor(clientId, accessToken, isSandbox = true, { reserveRiskCapacity } = {}) {
     this.clientId = clientId;
     this.accessToken = accessToken;
+    this.reserveRiskCapacity = reserveRiskCapacity;
     this.isSandbox = isSandbox || !liveTradingEnabled();
     this.config = this.isSandbox ? DHAN_CONFIG.sandbox : DHAN_CONFIG.live;
   }
@@ -101,6 +102,22 @@ export class DhanAdapter {
         error: 'Live order blocked. Use sandbox by default; explicitly enable live trading and provide the acknowledgement to proceed.',
         code: 'LIVE_TRADING_DISABLED'
       };
+    }
+    if (!this.isSandbox) {
+      if (typeof this.reserveRiskCapacity !== "function") {
+        return {
+          error: "Live order blocked until a trusted durable risk-reservation service is injected",
+          code: "DURABLE_RISK_REQUIRED"
+        };
+      }
+      try {
+        const reservation = await this.reserveRiskCapacity(params);
+        if (!reservation || typeof reservation.id !== "string") {
+          return { error: "Durable risk reservation failed", code: "RISK_RESERVATION_FAILED" };
+        }
+      } catch {
+        return { error: "Durable risk reservation failed", code: "RISK_RESERVATION_FAILED" };
+      }
     }
     try {
       const response = await fetch(`${this.config.baseUrl}/v2/orders`, {
