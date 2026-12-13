@@ -171,6 +171,30 @@ test("Dhan order quantity is bounded before contacting the broker", async () => 
   });
 });
 
+test("Dhan live order modification is blocked until reservation adjustment exists", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "app-secret",
+    DHAN_CLIENT_ID: "server-client",
+    DHAN_ACCESS_TOKEN: "server-broker-secret",
+    TRADE_EXECUTION_ENABLED: "true",
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS",
+    MAX_ORDER_QTY: "5"
+  }, async () => {
+    await withFetch(async (calls) => {
+      const response = await app.request("/api/dhan/orders/12345", {
+        method: "PUT",
+        headers: { Authorization: "Bearer app-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ quantity: 1, orderType: "LIMIT", price: 100 })
+      });
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).code, "LIVE_MODIFICATION_DISABLED");
+      assert.equal(calls.length, 0);
+    });
+  });
+});
+
 test("Dhan order cancellation remains sandboxed by default", async () => {
   await withEnv({
     TRADEMIND_API_TOKEN: "app-secret",
