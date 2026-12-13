@@ -223,3 +223,10 @@ Do not treat a target win rate as evidence of edge. Evaluate strategies using ou
 ## Engineering roadmap
 
 See [UPGRADE_ROADMAP.md](UPGRADE_ROADMAP.md) for prioritized gaps, implementation order and release gates.
+
+
+## Broker execution boundary
+
+- The generic `/api/trade/execute` endpoint is disabled for Upstox and Shoonya until broker-specific adapters implement the correct API contract, durable submission semantics, order-book lookup, and authoritative reconciliation. It returns HTTP 503 with `executionSubmitted: false` and sends no broker request.
+- Dhan has a separate authenticated router and adapter with sandbox-by-default behavior and independent live-trading gates. Do not use the generic endpoint for Dhan.
+- A successful API response from a broker is not, by itself, a reconciled fill or settled position. Verify broker-side order state before updating portfolio or exposure records.
