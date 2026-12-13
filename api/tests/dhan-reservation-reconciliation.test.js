@@ -140,7 +140,8 @@ test("Dhan reservation release requires broker-terminal zero-fill evidence and i
           if (sql.includes("SELECT id, account_scope, broker_status")) {
             return { rowCount: 1, rows: [{
               id: "reservation-1", account_scope: "dhan-primary",
-              broker_status: brokerStatus, filled_quantity: filledQuantity
+              broker_status: brokerStatus, filled_quantity: filledQuantity,
+              broker_observed_at: new Date().toISOString()
             }] };
           }
           if (sql.includes("INSERT INTO trade_risk_reservation_audit")) return { rowCount: 1, rows: [] };
