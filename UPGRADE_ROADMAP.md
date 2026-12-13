@@ -131,3 +131,6 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - CI verifies that missing durable storage blocks the Dhan live route before any outbound request, and that the standalone adapter requires reservation injection.
 
 **Remaining release gates:** pending reservations are not filled-position exposure. There is no automatic broker reconciliation/release workflow yet, and the system still lacks authoritative holdings/positions ingestion, daily-loss accounting, and multi-account identity verification. Do not enable live trading until these controls are integrated and operationally validated.
+
+
+- Live Dhan order modification is explicitly blocked until the existing reservation can be safely adjusted and reconciled; cancellation does not automatically release pending capacity.
