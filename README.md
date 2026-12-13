@@ -1,10 +1,10 @@
-# TradeMind AI - Complete System Documentation
+# Rowan — Multi-Agent Market Research and Trading System
 
 ## Architecture Overview
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│                    TRADEMIND AI                          │
+│                    ROWAN                          │
 │              Multi-Agent Trading System                   │
 ├─────────────────────────────────────────────────────────┤
 │  BROKER LAYER     │  AI LAYER       │  AGENT LAYER       │
