@@ -5,11 +5,13 @@
 import { timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import { validateOrderRisk } from "./risk-manager.js";
+import { createPostgresAdapter } from "./postgres-storage.js";
 
 const app = new Hono();
 const LIVE_BASE = "https://api.dhan.co";
 const SANDBOX_BASE = "https://sandbox.dhan.co";
 const LIVE_ACK = "I_UNDERSTAND_LIVE_ORDERS";
+let riskStoragePromise = null;
 
 const SYMBOLS = {
   RELIANCE: "2885", TCS: "11536", INFOSYS: "1594", HDFCBANK: "1333",
@@ -93,6 +95,56 @@ function configuredMaxOrderQty() {
   return Number.isSafeInteger(parsed) ? Math.min(100, Math.max(1, parsed)) : 1;
 }
 
+function positiveLimit(name) {
+  const raw = process.env[name];
+  if (raw === undefined || !/^(?:[0-9]+)(?:\\.[0-9]+)?$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+async function reserveLiveDhanOrder(order, idempotencyKey) {
+  if (!process.env.DATABASE_URL) {
+    throw new Error("Durable risk storage is required for live Dhan orders");
+  }
+  const maxAccountNotional = positiveLimit("MAX_PENDING_ORDER_NOTIONAL");
+  const maxInstrumentNotional = positiveLimit("MAX_PENDING_INSTRUMENT_NOTIONAL");
+  if (!maxAccountNotional || !maxInstrumentNotional) {
+    throw new Error("Positive MAX_PENDING_ORDER_NOTIONAL and MAX_PENDING_INSTRUMENT_NOTIONAL are required for live Dhan orders");
+  }
+  const accountScope = process.env.TRADE_RISK_ACCOUNT_SCOPE || "dhan-primary";
+  if (!riskStoragePromise) {
+    riskStoragePromise = (async () => {
+      const adapter = createPostgresAdapter({ connectionString: process.env.DATABASE_URL });
+      await adapter.init();
+      return adapter;
+    })().catch((error) => {
+      riskStoragePromise = null;
+      throw error;
+    });
+  }
+  const storage = await riskStoragePromise;
+  const reservation = await storage.reserveRiskCapacity({
+    idempotencyKey,
+    accountScope,
+    instrumentKey: `${order.exchange}:${order.symbolToken}`,
+    notional: order.quantity * order.price,
+    maxAccountNotional,
+    maxInstrumentNotional,
+    metadata: {
+      broker: "dhan",
+      exchange: order.exchange,
+      symbolToken: order.symbolToken,
+      side: order.transactionType,
+      quantity: order.quantity,
+      orderType: order.orderType || "MARKET"
+    }
+  });
+  if (reservation.idempotent) {
+    throw new Error("This idempotency key already has a held reservation; broker submission was not repeated");
+  }
+  return reservation;
+}
+
 function validateOrder(order) {
   if (!order || typeof order !== "object" || Array.isArray(order)) return "Invalid order body";
   if (!["NSE", "BSE", "NFO", "BFO", "MCX"].includes(order.exchange)) return "Invalid exchange";
@@ -161,6 +213,26 @@ app.post("/api/dhan/orders", async (c) => {
     { live: isLiveTradingEnabled() }
   );
   if (riskError) return c.json({ error: riskError }, 403);
+
+  if (isLiveTradingEnabled()) {
+    const idempotencyKey = c.req.header("Idempotency-Key") || "";
+    if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+      return c.json({ error: "A valid Idempotency-Key header (16-128 safe characters) is required for live orders" }, 400);
+    }
+    try {
+      // Reserve capacity before the broker call. A timeout or ambiguous broker
+      // response deliberately leaves the reservation held for reconciliation.
+      await reserveLiveDhanOrder(order, idempotencyKey);
+    } catch (error) {
+      const duplicate = error?.code === "RISK_RESERVATION_CONFLICT" ||
+        /already has a held reservation/i.test(error?.message || "");
+      return c.json({
+        error: duplicate ? "Order key already reserved; no duplicate broker submission was made" :
+          "Live order blocked because durable risk capacity could not be reserved",
+        code: duplicate ? "RISK_RESERVATION_CONFLICT" : "DURABLE_RISK_UNAVAILABLE"
+      }, duplicate ? 409 : 503);
+    }
+  }
 
   const payload = {
     exchange: order.exchange,
