@@ -20,13 +20,17 @@ test("configured adapter is initialized and receives storage operations", async 
     async savePortfolio(portfolio) { calls.push(["portfolio", portfolio]); },
     async getPortfolio() { return { cash: 0, positions: [] }; },
     async logSignal(signal) { calls.push(["signal", signal]); },
-    async getPerformance(days) { return { days, totalTrades: 0 }; }
+    async getPerformance(days) { return { days, totalTrades: 0 }; },
+    async createOrderIntent(intent) { calls.push(["intent", intent]); return "intent-1"; },
+    async updateOrderIntent(id, status, response) { calls.push(["intent-status", id, status, response]); }
   };
   const storage = new TradeStorage(adapter);
   assert.equal(await storage.init(), true);
   assert.equal(await storage.logTrade({ symbol: "TEST" }), "trade-1");
   assert.deepEqual(await storage.getPortfolio(), { cash: 0, positions: [] });
   assert.deepEqual(await storage.getPerformance(7), { days: 7, totalTrades: 0 });
+  assert.equal(await storage.createOrderIntent({ idempotencyKey: "request-key-123456" }), "intent-1");
+  await storage.updateOrderIntent("intent-1", "accepted", { success: true });
   assert.equal(calls[0], "init");
 });
 
@@ -46,4 +50,17 @@ test("storage validates portfolio, trade, signal and performance inputs", async 
   await assert.rejects(storage.logSignal("signal"), TypeError);
   await assert.rejects(storage.getPerformance(0), RangeError);
   await assert.rejects(storage.getPerformance(3651), RangeError);
+});
+
+
+test("order intents require a safe idempotency key and valid terminal state", async () => {
+  const adapter = {
+    async init() {},
+    async createOrderIntent(intent) { return intent.idempotencyKey; },
+    async updateOrderIntent() {}
+  };
+  const storage = new TradeStorage(adapter);
+  await storage.init();
+  await assert.rejects(storage.createOrderIntent({ idempotencyKey: "short" }), TypeError);
+  await assert.rejects(storage.updateOrderIntent("intent-1", "pending"), TypeError);
 });
