@@ -111,6 +111,32 @@ export class PostgresTradeAdapter {
     return true;
   }
 
+  async getOrderIntent(id) {
+    const result = await this._pool().query(
+      `SELECT id, idempotency_key, broker, order_data, status, broker_response, created_at, updated_at
+       FROM trade_order_intents WHERE id = $1`,
+      [id]
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async resolveOrderIntent(id, status, authoritativeBrokerResponse) {
+    if (status !== "accepted" && status !== "rejected") {
+      throw new TypeError("Reconciliation must resolve to accepted or rejected");
+    }
+    if (!authoritativeBrokerResponse || typeof authoritativeBrokerResponse !== "object") {
+      throw new TypeError("Authoritative broker reconciliation evidence is required");
+    }
+    const result = await this._pool().query(
+      `UPDATE trade_order_intents
+       SET status = $2, broker_response = $3::jsonb, updated_at = NOW()
+       WHERE id = $1 AND status IN ('created', 'reconciliation_required')`,
+      [id, status, JSON.stringify(authoritativeBrokerResponse)]
+    );
+    if (result.rowCount !== 1) throw new Error("Order intent missing or already resolved");
+    return true;
+  }
+
   async close() {
     this.ready = false;
     if (this.ownsPool && this.pool) await this.pool.end();
