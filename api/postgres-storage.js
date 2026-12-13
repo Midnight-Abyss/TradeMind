@@ -3,6 +3,23 @@ import { Pool } from "pg";
 
 const TERMINAL_STATES = new Set(["accepted", "rejected", "reconciliation_required"]);
 
+export class RiskLimitExceededError extends Error {
+  constructor(limit) {
+    super(`Durable pending-order risk limit exceeded: ${limit}`);
+    this.name = "RiskLimitExceededError";
+    this.code = "RISK_LIMIT_EXCEEDED";
+    this.limit = limit;
+  }
+}
+
+export class RiskReservationConflictError extends Error {
+  constructor(message = "Risk reservation idempotency key conflicts with an existing reservation") {
+    super(message);
+    this.name = "RiskReservationConflictError";
+    this.code = "RISK_RESERVATION_CONFLICT";
+  }
+}
+
 export class DuplicateOrderIntentError extends Error {
   constructor() {
     super("Idempotency key has already been used");
@@ -49,6 +66,29 @@ export class PostgresTradeAdapter {
         broker_response JSONB,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS trade_risk_reservations (
+        id TEXT PRIMARY KEY,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        account_scope TEXT NOT NULL,
+        instrument_key TEXT NOT NULL,
+        notional NUMERIC(24, 8) NOT NULL CHECK (notional > 0),
+        status TEXT NOT NULL CHECK (status IN ('held', 'released')),
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS trade_risk_reservations_account_status_idx
+        ON trade_risk_reservations(account_scope, status);
+      CREATE INDEX IF NOT EXISTS trade_risk_reservations_instrument_status_idx
+        ON trade_risk_reservations(account_scope, instrument_key, status);
+      CREATE TABLE IF NOT EXISTS trade_risk_reservation_audit (
+        id BIGSERIAL PRIMARY KEY,
+        reservation_id TEXT NOT NULL REFERENCES trade_risk_reservations(id),
+        action TEXT NOT NULL CHECK (action IN ('reserved', 'released')),
+        actor TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
     this.ready = true;
@@ -190,6 +230,141 @@ export class PostgresTradeAdapter {
     );
     if (result.rowCount !== 1) throw new Error("Order intent missing, broker mismatch, or already resolved");
     return true;
+  }
+
+  async reserveRiskCapacity({
+    idempotencyKey,
+    accountScope,
+    instrumentKey,
+    notional,
+    maxAccountNotional,
+    maxInstrumentNotional,
+    metadata = {}
+  }) {
+    const pool = this._pool();
+    if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+      throw new TypeError("A valid risk reservation idempotency key is required");
+    }
+    if (typeof accountScope !== "string" || !/^[A-Za-z0-9._:-]{1,64}$/.test(accountScope)) {
+      throw new TypeError("Invalid risk account scope");
+    }
+    if (typeof instrumentKey !== "string" || !/^[A-Za-z0-9._:-]{1,64}$/.test(instrumentKey)) {
+      throw new TypeError("Invalid risk instrument key");
+    }
+    if (!Number.isFinite(notional) || notional <= 0 ||
+        !Number.isFinite(maxAccountNotional) || maxAccountNotional <= 0 ||
+        !Number.isFinite(maxInstrumentNotional) || maxInstrumentNotional <= 0) {
+      throw new TypeError("Notional and both durable risk limits must be positive finite numbers");
+    }
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+      throw new TypeError("Risk reservation metadata must be an object");
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      // Serialize reservations for an account so concurrent requests cannot
+      // both pass against the same pre-insert aggregate.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `trade-risk:${accountScope}`
+      ]);
+      const existing = await client.query(
+        `SELECT id, account_scope, instrument_key, notional::text, status
+         FROM trade_risk_reservations WHERE idempotency_key = $1`,
+        [idempotencyKey]
+      );
+      if (existing.rowCount) {
+        const row = existing.rows[0];
+        const same = row.account_scope === accountScope &&
+          row.instrument_key === instrumentKey &&
+          Number(row.notional) === notional;
+        if (!same || row.status !== "held") throw new RiskReservationConflictError();
+        await client.query("COMMIT");
+        return { id: row.id, status: row.status, idempotent: true };
+      }
+
+      const totals = await client.query(
+        `SELECT
+           COALESCE(SUM(notional), 0)::text AS account_total,
+           COALESCE(SUM(notional) FILTER (WHERE instrument_key = $2), 0)::text AS instrument_total
+         FROM trade_risk_reservations
+         WHERE account_scope = $1 AND status = 'held'`,
+        [accountScope, instrumentKey]
+      );
+      const accountTotal = Number(totals.rows[0]?.account_total ?? 0);
+      const instrumentTotal = Number(totals.rows[0]?.instrument_total ?? 0);
+      if (!Number.isFinite(accountTotal) || accountTotal + notional > maxAccountNotional) {
+        throw new RiskLimitExceededError("account pending notional");
+      }
+      if (!Number.isFinite(instrumentTotal) || instrumentTotal + notional > maxInstrumentNotional) {
+        throw new RiskLimitExceededError("instrument pending notional");
+      }
+
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO trade_risk_reservations
+           (id, idempotency_key, account_scope, instrument_key, notional, status, metadata)
+         VALUES ($1, $2, $3, $4, $5, 'held', $6::jsonb)`,
+        [id, idempotencyKey, accountScope, instrumentKey, notional, JSON.stringify(metadata)]
+      );
+      await client.query(
+        `INSERT INTO trade_risk_reservation_audit(reservation_id, action, actor, reason)
+         VALUES ($1, 'reserved', 'system', 'Pre-submission risk capacity reserved')`,
+        [id]
+      );
+      await client.query("COMMIT");
+      return { id, status: "held", idempotent: false };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async releaseRiskReservation(id, { actor, reason } = {}) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(id)) {
+      throw new TypeError("Invalid risk reservation ID");
+    }
+    if (typeof actor !== "string" || !/^[A-Za-z0-9._:-]{1,64}$/.test(actor) ||
+        typeof reason !== "string" || reason.trim().length < 8 || reason.length > 500) {
+      throw new TypeError("A valid actor and an 8-500 character release reason are required");
+    }
+    const client = await this._pool().connect();
+    try {
+      await client.query("BEGIN");
+      const lookup = await client.query(
+        "SELECT account_scope FROM trade_risk_reservations WHERE id = $1",
+        [id]
+      );
+      if (!lookup.rowCount) throw new Error("Risk reservation not found");
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `trade-risk:${lookup.rows[0].account_scope}`
+      ]);
+      const locked = await client.query(
+        "SELECT status FROM trade_risk_reservations WHERE id = $1 FOR UPDATE",
+        [id]
+      );
+      if (!locked.rowCount || locked.rows[0].status !== "held") {
+        throw new RiskReservationConflictError("Risk reservation is missing or no longer held");
+      }
+      await client.query(
+        "UPDATE trade_risk_reservations SET status = 'released', updated_at = NOW() WHERE id = $1 AND status = 'held'",
+        [id]
+      );
+      await client.query(
+        `INSERT INTO trade_risk_reservation_audit(reservation_id, action, actor, reason)
+         VALUES ($1, 'released', $2, $3)`,
+        [id, actor, reason.trim()]
+      );
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async close() {
