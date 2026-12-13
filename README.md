@@ -271,3 +271,6 @@ The authenticated read-only endpoint `GET /api/dhan/risk-reservations/:correlati
 ## Risk reservation safety boundary
 
 Durable pending-order reservations are persisted in PostgreSQL and serialized per account. Dhan reservations require broker-correlated observations and may only be released through the reconciliation-specific path; generic operator release is blocked for Dhan-tagged reservations. This is not a complete portfolio-risk ledger: positions, fills-to-exposure accounting, daily P&L limits, and production broker reconciliation remain open. Live trading should remain disabled until those controls and operational recovery are independently validated.
+
+
+Dhan reservation release requires a fresh terminal zero-fill observation from the authenticated read-only correlation lookup. The initial order-submit response alone is insufficient evidence to release capacity.
