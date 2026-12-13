@@ -109,3 +109,15 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Tests cover both provider request contracts, mismatched IDs, provider errors, duplicate Shoonya matches, pending states, order mismatch and intent binding.
 - This remains read-only reconciliation. No order submission, modification, cancellation, portfolio mutation, exposure accounting or financial ledger posting is introduced. Generic Upstox/Shoonya live execution remains disabled.
 - Remaining P0: provider-specific submission semantics, durable client correlation identifiers, crash-safe submission workflow, broker-specific exposure reconciliation, and an audited operator workflow for ambiguous outcomes.
+
+
+## Implementation update — 2026-12-14 (durable pending-order reservation foundation)
+
+- Added PostgreSQL tables for risk reservations and an append-only reserve/release audit trail.
+- Added account-scoped transaction advisory locking around aggregate checks, preventing concurrent reservations from both passing against the same pending-order notional.
+- Added account-level and instrument-level pending-notional ceilings supplied explicitly by the caller; invalid or missing limits fail closed.
+- Bound reservation idempotency keys to account, instrument and notional. Conflicting reuse and repeat release are rejected.
+- Reservations remain held until an explicit release with an attributable actor and reason. No TTL or automatic expiry is used because broker submission timeouts can be ambiguous.
+- Added deterministic adapter tests for transaction locking, idempotency, limit enforcement, malformed inputs and audited release.
+
+**Scope limitation:** this commit provides a durable reservation primitive, not an active end-to-end trading gate. It is not yet integrated into Dhan or generic broker submission, and it does not account for broker-confirmed fills, open positions, holdings, P&L or daily loss. Live execution must remain disabled until those integrations and reconciliation paths are complete.
