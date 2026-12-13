@@ -75,7 +75,7 @@ export class PostgresTradeAdapter {
         notional NUMERIC(24, 8) NOT NULL CHECK (notional > 0),
         status TEXT NOT NULL CHECK (status IN ('held', 'released')),
         metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        correlation_id TEXT UNIQUE,
+        correlation_id TEXT,
         broker_order_id TEXT,
         broker_status TEXT,
         filled_quantity INTEGER NOT NULL DEFAULT 0 CHECK (filled_quantity >= 0),
