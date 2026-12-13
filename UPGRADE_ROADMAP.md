@@ -61,9 +61,9 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 ## Durable trade ledger and order-intent boundary (implemented)
 
 - Added a PostgreSQL adapter for trade events, portfolio snapshots, signals, performance reads, and durable order intents.
-- The live execution route now requires a configured `DATABASE_URL`, a valid `Idempotency-Key`, and a persisted order intent before calling a broker adapter.
-- Duplicate idempotency keys are rejected; broker outcomes that are ambiguous are recorded as `reconciliation_required` rather than being treated as safe-to-retry failures.
-- This does not enable live trading. Existing multi-flag live-execution gates remain in place, and no database credentials or broker credentials are committed.
+- The generic live execution route is now fail-closed for Upstox and Shoonya: it returns HTTP 503 with `executionSubmitted: false` and makes no broker network request until broker-specific submission and authoritative reconciliation adapters exist.
+- The PostgreSQL order-intent adapter remains available as a persistence primitive, but the generic route no longer creates an intent that it cannot safely execute or reconcile.
+- The dedicated Dhan router remains separate. Existing multi-flag live-execution gates remain in place, and no database credentials or broker credentials are committed.
 - Deployment still requires provisioning PostgreSQL, configuring `DATABASE_URL`, applying network/TLS policy, and testing reconciliation against the selected broker in paper mode before any live activation.
 
 
@@ -81,3 +81,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Validation is enforced at the persistence boundary as well as the API boundary, so direct adapter callers cannot persist malformed order intents.
 - Regression tests cover invalid identifiers, broker names, sides, quantities, order types and non-finite limit prices.
 - This does not introduce a broker adapter, order execution, or exposure ledger; those remain separate roadmap items.
+
+
+## Implementation update — 2026-12-13 (generic broker execution boundary)
+
+- Removed the shared generic `/v2/orders` request path for Upstox and Shoonya; those broker APIs must not be treated as interchangeable.
+- The generic live route now returns an explicit not-submitted response and never calls `fetch` or writes an order intent.
+- Added a regression test that enables all live flags, submits a valid bounded limit order, and proves zero outbound broker requests occur.
+- The Dhan-specific adapter and router are unaffected by this generic-route guard.
