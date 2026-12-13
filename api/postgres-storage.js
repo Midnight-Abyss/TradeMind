@@ -151,25 +151,36 @@ export class PostgresTradeAdapter {
     return result.rows[0] ?? null;
   }
 
-  async resolveOrderIntent(id, status, authoritativeBrokerResponse) {
+  async resolveOrderIntent(id, status, evidence) {
     if (status !== "accepted" && status !== "rejected") {
       throw new TypeError("Reconciliation must resolve to accepted or rejected");
     }
-    if (
-      !authoritativeBrokerResponse ||
-      typeof authoritativeBrokerResponse !== "object" ||
-      Array.isArray(authoritativeBrokerResponse) ||
-      Object.keys(authoritativeBrokerResponse).length === 0
-    ) {
-      throw new TypeError("Authoritative broker reconciliation evidence is required");
+    if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) {
+      throw new TypeError("Broker reconciliation evidence is required");
+    }
+    const { broker, brokerOrderId, observedStatus, observedAt, source } = evidence;
+    if (!["upstox", "shoonya"].includes(broker)) {
+      throw new TypeError("Evidence must identify a supported broker");
+    }
+    if (typeof brokerOrderId !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(brokerOrderId)) {
+      throw new TypeError("Evidence must include a valid broker order ID");
+    }
+    if (observedStatus !== status) {
+      throw new TypeError("Observed broker status must match the requested resolution");
+    }
+    if (source !== "broker-api") {
+      throw new TypeError("Reconciliation evidence must originate from the broker API");
+    }
+    if (typeof observedAt !== "string" || !Number.isFinite(Date.parse(observedAt))) {
+      throw new TypeError("Evidence must include a valid observation timestamp");
     }
     const result = await this._pool().query(
       `UPDATE trade_order_intents
        SET status = $2, broker_response = $3::jsonb, updated_at = NOW()
-       WHERE id = $1 AND status IN ('created', 'reconciliation_required')`,
-      [id, status, JSON.stringify(authoritativeBrokerResponse)]
+       WHERE id = $1 AND broker = $4 AND status IN ('created', 'reconciliation_required')`,
+      [id, status, JSON.stringify(evidence), broker]
     );
-    if (result.rowCount !== 1) throw new Error("Order intent missing or already resolved");
+    if (result.rowCount !== 1) throw new Error("Order intent missing, broker mismatch, or already resolved");
     return true;
   }
 
