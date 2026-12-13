@@ -2,7 +2,7 @@
 // Application authentication is mandatory; broker credentials stay server-side.
 // Sandbox is the default. Live broker mutations require every explicit gate.
 
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import { validateOrderRisk } from "./risk-manager.js";
 import { createPostgresAdapter } from "./postgres-storage.js";
@@ -72,7 +72,7 @@ function getDhanHeaders() {
   };
 }
 
-async function proxyDhan(c, path, options = {}) {
+async function proxyDhan(c, path, options = {}, onResponse) {
   const { clientId, accessToken } = getDhanCredentials();
   if (!clientId || !accessToken) {
     return c.json({ error: "Dhan broker credentials are not configured server-side" }, 503);
@@ -84,6 +84,7 @@ async function proxyDhan(c, path, options = {}) {
       headers: { ...getDhanHeaders(), ...(options.headers || {}) }
     });
     const data = await response.json().catch(() => null);
+    if (onResponse) await onResponse(data, response);
     return c.json(data ?? { error: "Broker returned a non-JSON response" }, response.status);
   } catch {
     return c.json({ error: "Dhan broker request failed" }, 502);
@@ -102,16 +103,8 @@ function positiveLimit(name) {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-async function reserveLiveDhanOrder(order, idempotencyKey) {
-  if (!process.env.DATABASE_URL) {
-    throw new Error("Durable risk storage is required for live Dhan orders");
-  }
-  const maxAccountNotional = positiveLimit("MAX_PENDING_ORDER_NOTIONAL");
-  const maxInstrumentNotional = positiveLimit("MAX_PENDING_INSTRUMENT_NOTIONAL");
-  if (!maxAccountNotional || !maxInstrumentNotional) {
-    throw new Error("Positive MAX_PENDING_ORDER_NOTIONAL and MAX_PENDING_INSTRUMENT_NOTIONAL are required for live Dhan orders");
-  }
-  const accountScope = process.env.TRADE_RISK_ACCOUNT_SCOPE || "dhan-primary";
+async function getRiskStorage() {
+  if (!process.env.DATABASE_URL) throw new Error("Durable risk storage is required");
   if (!riskStoragePromise) {
     riskStoragePromise = (async () => {
       const adapter = createPostgresAdapter({ connectionString: process.env.DATABASE_URL });
@@ -122,7 +115,22 @@ async function reserveLiveDhanOrder(order, idempotencyKey) {
       throw error;
     });
   }
-  const storage = await riskStoragePromise;
+  return riskStoragePromise;
+}
+
+function dhanExchangeSegment(exchange) {
+  return ({ NSE: "NSE_EQ", BSE: "BSE_EQ", NFO: "NSE_FNO", BFO: "BSE_FNO", MCX: "MCX_COMM" })[exchange] ?? null;
+}
+
+async function reserveLiveDhanOrder(order, idempotencyKey) {
+  const maxAccountNotional = positiveLimit("MAX_PENDING_ORDER_NOTIONAL");
+  const maxInstrumentNotional = positiveLimit("MAX_PENDING_INSTRUMENT_NOTIONAL");
+  if (!maxAccountNotional || !maxInstrumentNotional) {
+    throw new Error("Positive MAX_PENDING_ORDER_NOTIONAL and MAX_PENDING_INSTRUMENT_NOTIONAL are required for live Dhan orders");
+  }
+  const accountScope = process.env.TRADE_RISK_ACCOUNT_SCOPE || "dhan-primary";
+  const storage = await getRiskStorage();
+  const correlationId = createHash("sha256").update(idempotencyKey).digest("hex").slice(0, 24);
   const reservation = await storage.reserveRiskCapacity({
     idempotencyKey,
     accountScope,
@@ -130,8 +138,10 @@ async function reserveLiveDhanOrder(order, idempotencyKey) {
     notional: order.quantity * order.price,
     maxAccountNotional,
     maxInstrumentNotional,
+    correlationId,
     metadata: {
       broker: "dhan",
+      correlationId,
       exchange: order.exchange,
       symbolToken: order.symbolToken,
       side: order.transactionType,
@@ -142,7 +152,7 @@ async function reserveLiveDhanOrder(order, idempotencyKey) {
   if (reservation.idempotent) {
     throw new Error("This idempotency key already has a held reservation; broker submission was not repeated");
   }
-  return reservation;
+  return { ...reservation, correlationId, storage };
 }
 
 function validateOrder(order) {
@@ -219,10 +229,11 @@ app.post("/api/dhan/orders", async (c) => {
     if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
       return c.json({ error: "A valid Idempotency-Key header (16-128 safe characters) is required for live orders" }, 400);
     }
+    let reservation;
     try {
-      // Reserve capacity before the broker call. A timeout or ambiguous broker
-      // response deliberately leaves the reservation held for reconciliation.
-      await reserveLiveDhanOrder(order, idempotencyKey);
+      // Persist the correlation ID before submission so an ambiguous response
+      // can be recovered through Dhan's read-only external-correlation lookup.
+      reservation = await reserveLiveDhanOrder(order, idempotencyKey);
     } catch (error) {
       const duplicate = error?.code === "RISK_RESERVATION_CONFLICT" ||
         /already has a held reservation/i.test(error?.message || "");
@@ -235,19 +246,98 @@ app.post("/api/dhan/orders", async (c) => {
   }
 
   const payload = {
-    exchange: order.exchange,
-    symbolToken: order.symbolToken,
+    dhanClientId: getDhanCredentials().clientId,
+    correlationId: reservation?.correlationId,
     transactionType: order.transactionType,
-    quantity: String(order.quantity),
-    orderType: order.orderType || "MARKET",
+    exchangeSegment: dhanExchangeSegment(order.exchange),
     productType: order.productType || "CNC",
-    price: order.price ? String(order.price) : "0",
-    triggerPrice: order.triggerPrice ? String(order.triggerPrice) : "0",
-    disclosedQuantity: order.disclosedQuantity ? String(order.disclosedQuantity) : "0",
+    orderType: order.orderType || "MARKET",
+    validity: "DAY",
+    securityId: order.symbolToken,
+    quantity: String(order.quantity),
+    disclosedQuantity: String(order.disclosedQuantity || 0),
+    price: order.price || 0,
+    triggerPrice: order.triggerPrice || 0,
     afterMarketOrder: order.afterMarketOrder === true,
     amoTime: order.amoTime || "OPEN"
   };
-  return proxyDhan(c, "/v2/orders", { method: "POST", body: JSON.stringify(payload) });
+  return proxyDhan(
+    c,
+    "/v2/orders",
+    { method: "POST", body: JSON.stringify(payload) },
+    async (data, response) => {
+      if (!reservation || !response.ok || !data || typeof data.orderId !== "string" ||
+          !/^\\d{1,32}$/.test(data.orderId) ||
+          !["TRANSIT", "PENDING", "REJECTED", "CANCELLED", "PART_TRADED", "TRADED", "EXPIRED"].includes(data.orderStatus)) return;
+      await reservation.storage.recordRiskBrokerObservation(reservation.correlationId, {
+        brokerOrderId: data.orderId,
+        status: data.orderStatus,
+        filledQuantity: Number.isSafeInteger(data.filled_qty) ? data.filled_qty : 0,
+        observedAt: new Date().toISOString(),
+        source: "dhan-order-response"
+      });
+    }
+  );
+});
+
+app.get("/api/dhan/risk-reservations/:correlationId/reconcile", async (c) => {
+  const { correlationId } = c.req.param();
+  if (!/^[a-f0-9]{24}$/.test(correlationId)) {
+    return c.json({ error: "Invalid reservation correlation ID" }, 400);
+  }
+  try {
+    const storage = await getRiskStorage();
+    const reservation = await storage.getRiskReservationByCorrelationId(correlationId);
+    if (!reservation || reservation.status !== "held") {
+      return c.json({ error: "Held reservation not found" }, 404);
+    }
+    const { clientId, accessToken } = getDhanCredentials();
+    if (!clientId || !accessToken) return c.json({ error: "Dhan credentials are unavailable" }, 503);
+    const response = await fetch(
+      `${getDhanBaseUrl()}/v2/orders/external/${encodeURIComponent(correlationId)}`,
+      { headers: getDhanHeaders() }
+    );
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || typeof data !== "object") {
+      return c.json({ error: "Dhan reconciliation lookup failed; reservation remains held" }, 502);
+    }
+    const metadata = reservation.metadata || {};
+    const expectedSegment = dhanExchangeSegment(metadata.exchange);
+    const identityMatches = data.correlationId === correlationId &&
+      data.securityId === metadata.symbolToken &&
+      data.transactionType === metadata.side &&
+      data.quantity === metadata.quantity &&
+      data.exchangeSegment === expectedSegment &&
+      typeof data.orderId === "string" && /^\\d{1,32}$/.test(data.orderId);
+    if (!identityMatches) {
+      return c.json({ error: "Broker evidence did not match the reserved order; reservation remains held" }, 409);
+    }
+    const allowedStatuses = ["TRANSIT", "PENDING", "PART_TRADED", "TRADED", "REJECTED", "CANCELLED", "EXPIRED"];
+    if (!allowedStatuses.includes(data.orderStatus)) {
+      return c.json({ error: "Unrecognized broker status; reservation remains held" }, 409);
+    }
+    const filledQuantity = Number.isSafeInteger(data.filled_qty) ? data.filled_qty : 0;
+    if (filledQuantity > metadata.quantity) {
+      return c.json({ error: "Broker filled quantity exceeds the reserved order quantity" }, 409);
+    }
+    await storage.recordRiskBrokerObservation(correlationId, {
+      brokerOrderId: data.orderId,
+      status: data.orderStatus,
+      filledQuantity,
+      observedAt: new Date().toISOString(),
+      source: "dhan-correlation-lookup"
+    });
+    return c.json({
+      correlationId,
+      brokerOrderId: data.orderId,
+      brokerStatus: data.orderStatus,
+      filledQuantity,
+      reservationStatus: "held",
+      capacityReleased: false
+    });
+  } catch {
+    return c.json({ error: "Dhan reservation reconciliation unavailable; reservation remains held" }, 503);
+  }
 });
 
 app.get("/api/dhan/orders", (c) => proxyDhan(c, "/v2/orders"));
