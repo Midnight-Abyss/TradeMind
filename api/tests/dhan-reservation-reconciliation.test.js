@@ -36,9 +36,12 @@ test("Dhan broker observations are persisted transactionally without releasing r
         async query(sql, params = []) {
           statements.push({ sql, params });
           if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return { rowCount: 0, rows: [] };
-          if (sql.includes("SELECT id FROM trade_risk_reservations")) {
+          if (sql.includes("SELECT id, broker_order_id")) {
             assert.equal(params[0], correlationId);
-            return { rowCount: 1, rows: [{ id: "reservation-1" }] };
+            return { rowCount: 1, rows: [{
+              id: "reservation-1", broker_order_id: null, broker_status: null,
+              filled_quantity: 0, metadata: { quantity: 2 }
+            }] };
           }
           if (sql.includes("UPDATE trade_risk_reservations")) return { rowCount: 1, rows: [] };
           if (sql.includes("INSERT INTO trade_risk_reservation_observations")) return { rowCount: 1, rows: [] };
@@ -75,8 +78,48 @@ test("Dhan observations reject unknown status, invalid order IDs and impossible 
     { ...base, status: "UNKNOWN" },
     { ...base, filledQuantity: -1 },
     { ...base, filledQuantity: 1.5 },
-    { ...base, observedAt: "not-a-date" }
+    { ...base, observedAt: "not-a-date" },
+    { ...base, source: "operator-assertion" }
   ]) {
     await assert.rejects(adapter.recordRiskBrokerObservation(correlationId, evidence), TypeError);
   }
+});
+
+test("Dhan observation storage rejects fill regression, terminal-state regression and order-ID changes", async () => {
+  let current = {
+    id: "reservation-1", broker_order_id: "123456789",
+    broker_status: "PART_TRADED", filled_quantity: 1,
+    metadata: { quantity: 2 }
+  };
+  const pool = {
+    async query() { return { rowCount: 0, rows: [] }; },
+    async connect() {
+      return {
+        async query(sql) {
+          if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return { rowCount: 0, rows: [] };
+          if (sql.includes("SELECT id, broker_order_id")) return { rowCount: 1, rows: [current] };
+          if (sql.includes("UPDATE trade_risk_reservations")) return { rowCount: 1, rows: [] };
+          if (sql.includes("INSERT INTO trade_risk_reservation_observations")) return { rowCount: 1, rows: [] };
+          throw new Error("Unexpected SQL: " + sql);
+        },
+        release() {}
+      };
+    }
+  };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+  const base = {
+    brokerOrderId: "123456789", status: "PART_TRADED", filledQuantity: 1,
+    observedAt: "2026-12-14T10:00:00.000Z", source: "dhan-correlation-lookup"
+  };
+  await assert.rejects(adapter.recordRiskBrokerObservation(correlationId, {
+    ...base, filledQuantity: 0
+  }), /cannot reduce cumulative filled quantity/);
+  await assert.rejects(adapter.recordRiskBrokerObservation(correlationId, {
+    ...base, brokerOrderId: "987654321"
+  }), /different order ID/);
+  current = { ...current, broker_status: "CANCELLED" };
+  await assert.rejects(adapter.recordRiskBrokerObservation(correlationId, {
+    ...base, status: "PENDING"
+  }), /terminal order state/);
 });
