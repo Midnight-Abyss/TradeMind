@@ -16,7 +16,9 @@ const ENV_KEYS = [
   "DATABASE_URL",
   "MAX_PENDING_ORDER_NOTIONAL",
   "MAX_PENDING_INSTRUMENT_NOTIONAL",
-  "TRADE_RISK_ACCOUNT_SCOPE"
+  "TRADE_RISK_ACCOUNT_SCOPE",
+  "TRADE_RISK_OPERATOR_TOKEN",
+  "TRADE_RISK_OPERATOR_ID"
 ];
 
 async function withEnv(values, callback) {
@@ -200,6 +202,42 @@ test("Dhan live order modification is blocked until reservation adjustment exist
       assert.equal((await response.json()).code, "LIVE_MODIFICATION_DISABLED");
       assert.equal(calls.length, 0);
     });
+  });
+});
+
+test("Dhan reservation release requires a separately configured operator identity", async () => {
+  await withEnv({ TRADEMIND_API_TOKEN: "app-secret" }, async () => {
+    const response = await app.request(
+      "/api/dhan/risk-reservations/0123456789abcdef01234567/release",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer app-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Broker confirmed no order was filled" })
+      }
+    );
+    assert.equal(response.status, 503);
+  });
+});
+
+test("Dhan reservation release rejects an invalid operator token before database access", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "app-secret",
+    TRADE_RISK_OPERATOR_TOKEN: "separate-operator-secret",
+    TRADE_RISK_OPERATOR_ID: "risk-operator-1"
+  }, async () => {
+    const response = await app.request(
+      "/api/dhan/risk-reservations/0123456789abcdef01234567/release",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer app-secret",
+          "X-Trade-Operator-Token": "wrong",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ reason: "Broker confirmed no order was filled" })
+      }
+    );
+    assert.equal(response.status, 401);
   });
 });
 
