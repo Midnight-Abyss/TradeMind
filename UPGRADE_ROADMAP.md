@@ -134,3 +134,16 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 
 
 - Live Dhan order modification is explicitly blocked until the existing reservation can be safely adjusted and reconciled; cancellation does not automatically release pending capacity.
+
+
+## Implementation update — 2026-12-14 (Dhan correlation-based reconciliation)
+
+- Derive and persist a stable broker correlation ID from each live-order idempotency key before contacting Dhan. This enables lookup when the submit response is lost or times out.
+- Corrected Dhan v2 order payload mapping to documented broker field names and exchange-segment values; application-internal `exchange`/`symbolToken` names are no longer sent as if they were Dhan API fields.
+- Added an authenticated read-only reconciliation endpoint using Dhan's order-by-correlation-ID lookup.
+- Broker evidence must match the stored correlation ID, security ID, exchange segment, transaction side and requested quantity before it is accepted.
+- Persist each broker observation separately; reject decreasing cumulative fill quantities, broker-order-ID changes, invalid statuses and terminal-state regressions.
+- No automatic reservation release occurs. Partial fills and traded orders remain reserved until position/exposure accounting exists; rejected/cancelled/expired release requires a separate audited operator workflow.
+- CI covers broker payload mapping, correlation binding, evidence validation, monotonic observations and sandbox behavior.
+
+**Remaining:** tradebook-level fill reconciliation, authoritative positions/holdings, daily loss accounting, and a separate release workflow with explicit operator authorization.
