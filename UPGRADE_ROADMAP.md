@@ -150,3 +150,8 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 
 
 - Added a separately authenticated reservation-release endpoint. It requires a dedicated operator token and server-configured operator identity, and PostgreSQL only releases a reservation after a broker observation from the preceding five minutes confirms REJECTED, CANCELLED or EXPIRED with zero fills. Filled or partially filled orders remain held.
+
+## Implementation update — 2026-12-14 (reservation release boundary)
+
+- Generic operator release now refuses reservations tagged for Dhan. Dhan capacity can only be released through the broker-reconciliation-specific path, which requires a recent terminal broker observation, zero cumulative fills, an exact correlation binding, and an attributable operator reason.
+- This closes a direct storage-adapter bypass of the broker-evidence release contract. Partially filled orders remain held until position/exposure accounting exists; no live-trading activation is implied.
