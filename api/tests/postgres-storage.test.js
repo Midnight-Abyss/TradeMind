@@ -17,7 +17,7 @@ test("PostgreSQL adapter creates durable order intents with unique idempotency k
   };
   const adapter = new PostgresTradeAdapter({ pool });
   await adapter.init();
-  const intent = { idempotencyKey: "request-key-123456", broker: "upstox", order: { symbol: "TEST", qty: 1 } };
+  const intent = { idempotencyKey: "request-key-123456", broker: "upstox", order: { symbol: "TEST", action: "BUY", qty: 1, orderType: "MARKET", price: null } };
   const id = await adapter.createOrderIntent(intent);
   assert.equal(typeof id, "string");
   await assert.rejects(adapter.createOrderIntent(intent), DuplicateOrderIntentError);
@@ -61,4 +61,32 @@ test("PostgreSQL adapter permits explicit reconciliation of ambiguous order inte
   ), true);
   assert.match(statements.at(-1).sql, /status IN \('created', 'reconciliation_required'\)/);
   assert.equal(statements.at(-1).params[1], "accepted");
+});
+
+
+
+test("PostgreSQL adapter rejects malformed order intents before persistence", async () => {
+  const pool = { async query() { throw new Error("invalid intent reached database"); } };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+  const valid = {
+    idempotencyKey: "request-key-123456",
+    broker: "upstox",
+    order: { symbol: "TEST", action: "BUY", qty: 1, orderType: "MARKET", price: null }
+  };
+  const invalid = [
+    null,
+    { ...valid, idempotencyKey: "short" },
+    { ...valid, broker: "unknown" },
+    { ...valid, order: { ...valid.order, symbol: "bad symbol" } },
+    { ...valid, order: { ...valid.order, action: "HOLD" } },
+    { ...valid, order: { ...valid.order, qty: true } },
+    { ...valid, order: { ...valid.order, qty: 101 } },
+    { ...valid, order: { ...valid.order, orderType: "STOP" } },
+    { ...valid, order: { ...valid.order, orderType: "LIMIT", price: Infinity } },
+    { ...valid, order: { ...valid.order, orderType: "MARKET", price: 100 } }
+  ];
+  for (const intent of invalid) {
+    await assert.rejects(adapter.createOrderIntent(intent), TypeError);
+  }
 });
