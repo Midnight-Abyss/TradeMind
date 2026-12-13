@@ -87,6 +87,37 @@ export class PostgresTradeAdapter {
 
   async createOrderIntent(intent) {
     const pool = this._pool();
+    if (!intent || typeof intent !== "object" || Array.isArray(intent)) {
+      throw new TypeError("Order intent must be an object");
+    }
+    if (typeof intent.idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(intent.idempotencyKey)) {
+      throw new TypeError("A valid Idempotency-Key is required");
+    }
+    if (!["upstox", "shoonya"].includes(intent.broker)) {
+      throw new TypeError("Unsupported broker for generic order intents");
+    }
+    const order = intent.order;
+    if (!order || typeof order !== "object" || Array.isArray(order)) {
+      throw new TypeError("Order payload must be an object");
+    }
+    if (typeof order.symbol !== "string" || !/^[A-Z0-9._-]{1,24}$/.test(order.symbol)) {
+      throw new TypeError("Invalid order symbol");
+    }
+    if (!["BUY", "SELL"].includes(order.action)) {
+      throw new TypeError("Order action must be BUY or SELL");
+    }
+    if (!Number.isSafeInteger(order.qty) || order.qty < 1 || order.qty > 100) {
+      throw new TypeError("Order quantity must be an integer between 1 and 100");
+    }
+    if (!["MARKET", "LIMIT"].includes(order.orderType)) {
+      throw new TypeError("Unsupported order type");
+    }
+    if (order.orderType === "LIMIT" && (!Number.isFinite(order.price) || order.price <= 0)) {
+      throw new TypeError("Limit orders require a finite positive price");
+    }
+    if (order.orderType === "MARKET" && order.price !== null) {
+      throw new TypeError("Market orders must not carry a limit price");
+    }
     const id = randomUUID();
     const result = await pool.query(
       `INSERT INTO trade_order_intents(id, idempotency_key, broker, order_data, status)
