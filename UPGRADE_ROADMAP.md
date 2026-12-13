@@ -147,3 +147,6 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - CI covers broker payload mapping, correlation binding, evidence validation, monotonic observations and sandbox behavior.
 
 **Remaining:** tradebook-level fill reconciliation, authoritative positions/holdings, daily loss accounting, and a separate release workflow with explicit operator authorization.
+
+
+- Added a separately authenticated reservation-release endpoint. It requires a dedicated operator token and server-configured operator identity, and PostgreSQL only releases a reservation after a broker observation from the preceding five minutes confirms REJECTED, CANCELLED or EXPIRED with zero fills. Filled or partially filled orders remain held.
