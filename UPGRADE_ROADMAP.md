@@ -10,7 +10,7 @@ Separate market research, paper simulation and broker execution. Protect credent
 2. Require application bearer authentication, server-side broker credentials and all four live gates across generic execution, Dhan adapter and Dhan router. **Done; tests cover bypass attempts.**
 3. Validate order IDs, exchange, side, quantity, order type and product type before broker calls. **Basic validation implemented.**
 4. Enforce a global kill switch, default one-unit cap, per-order notional ceiling and LIMIT-only live orders until trusted market-price checks exist. **Implemented and tested; malformed explicit notional limits now block live orders rather than falling back to a higher ceiling.**
-5. Add durable per-position, daily-loss, open-order and instrument exposure limits with broker reconciliation. **Not yet implemented.**
+5. Add durable per-position, daily-loss, open-order and instrument exposure limits with broker reconciliation. **Partial:** Dhan live HTTP order submissions require a durable pending-order reservation bounded by account and instrument notional; positions, holdings, daily loss and operator reconciliation/release remain open.
 6. Revoke and rotate any broker credential that was ever committed; redacting the current README does not erase Git history. **Operator action required.**
 7. Keep broker credentials server-side; the Dhan router no longer accepts client-supplied broker credentials. **Done.**
 
@@ -121,3 +121,13 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Added deterministic adapter tests for transaction locking, idempotency, limit enforcement, malformed inputs and audited release.
 
 **Scope limitation:** this commit provides a durable reservation primitive, not an active end-to-end trading gate. It is not yet integrated into Dhan or generic broker submission, and it does not account for broker-confirmed fills, open positions, holdings, P&L or daily loss. Live execution must remain disabled until those integrations and reconciliation paths are complete.
+
+
+## Implementation update — 2026-12-14 (Dhan live-route reservation gate)
+
+- Wired PostgreSQL pending-order reservations into the authenticated Dhan HTTP order route. Live submissions require a safe idempotency key, configured PostgreSQL, and explicit positive account/instrument pending-notional ceilings; the reservation is created before the broker request.
+- A retry using the same key is rejected without another broker submission. A broker timeout or ambiguous response leaves the reservation held; no TTL silently releases capacity.
+- The standalone `DhanAdapter` now blocks live submissions unless a trusted durable reservation callback is injected. Sandbox behavior remains unchanged.
+- CI verifies that missing durable storage blocks the Dhan live route before any outbound request, and that the standalone adapter requires reservation injection.
+
+**Remaining release gates:** pending reservations are not filled-position exposure. There is no automatic broker reconciliation/release workflow yet, and the system still lacks authoritative holdings/positions ingestion, daily-loss accounting, and multi-account identity verification. Do not enable live trading until these controls are integrated and operationally validated.
