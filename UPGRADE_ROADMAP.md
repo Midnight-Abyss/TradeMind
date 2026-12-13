@@ -155,3 +155,9 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 
 - Generic operator release now refuses reservations tagged for Dhan. Dhan capacity can only be released through the broker-reconciliation-specific path, which requires a recent terminal broker observation, zero cumulative fills, an exact correlation binding, and an attributable operator reason.
 - This closes a direct storage-adapter bypass of the broker-evidence release contract. Partially filled orders remain held until position/exposure accounting exists; no live-trading activation is implied.
+
+
+## Implementation update — 2026-12-14 (Dhan reservation release evidence provenance)
+
+- Tightened the Dhan reservation-release boundary: a recent terminal/zero-fill broker observation is no longer sufficient if it came only from the initial order-submit response. Release now requires the latest persisted observation to originate from the authenticated read-only correlation lookup, in addition to exact correlation binding, terminal REJECTED/CANCELLED/EXPIRED status, zero cumulative fills, freshness and operator attribution.
+- Added regression coverage proving an initial submit response cannot release reserved capacity while a correlation lookup can. This reduces the risk of treating an incomplete or stale submit response as authoritative cancellation evidence.
