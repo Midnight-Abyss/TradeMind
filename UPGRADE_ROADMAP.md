@@ -56,3 +56,12 @@ No default live orders, no secrets in source, deterministic paper replay, risk l
 - Reject non-finite and non-positive prices in sandbox and live validation paths, with regression coverage for NaN, infinities, zero and negative prices.
 
 This slice is committed to `main`. CI and regression-test status are tracked in the implementation batch report; unresolved higher-priority roadmap items remain open.
+
+
+## Durable trade ledger and order-intent boundary (implemented)
+
+- Added a PostgreSQL adapter for trade events, portfolio snapshots, signals, performance reads, and durable order intents.
+- The live execution route now requires a configured `DATABASE_URL`, a valid `Idempotency-Key`, and a persisted order intent before calling a broker adapter.
+- Duplicate idempotency keys are rejected; broker outcomes that are ambiguous are recorded as `reconciliation_required` rather than being treated as safe-to-retry failures.
+- This does not enable live trading. Existing multi-flag live-execution gates remain in place, and no database credentials or broker credentials are committed.
+- Deployment still requires provisioning PostgreSQL, configuring `DATABASE_URL`, applying network/TLS policy, and testing reconciliation against the selected broker in paper mode before any live activation.
