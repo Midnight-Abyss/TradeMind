@@ -243,3 +243,15 @@ Both clients normalize provider-specific fields into a common evidence shape. `r
 Only a provider status of `COMPLETE` (normalized to `accepted`) or `REJECTED` can resolve the intent. Open, pending, partially filled, cancelled, missing, ambiguous and unknown states remain unresolved for further observation or operator review. This is a read-only lookup path; it does not submit, modify or cancel orders, update positions, or post financial ledger entries. Tokens must be injected from a server-side secret manager. No live execution is enabled by this module.
 
 Provider contracts: [Upstox Get Order Details](https://upstox.com/developer/api-documentation/get-order-details/) · [Shoonya Order Book](https://shoonya.com/api-documentation/order-book).
+
+
+### Durable pending-order risk reservations (foundation only)
+
+The PostgreSQL adapter now exposes transactional risk-reservation primitives:
+- Account-scoped advisory locks serialize reservation checks so concurrent requests cannot both pass against the same pending-notional total.
+- Active reservations are counted against caller-supplied account and instrument pending-notional ceilings.
+- Idempotency keys are bound to the exact account, instrument and notional; conflicting reuse is rejected.
+- Reservations remain held until an explicit, attributable release. There is no automatic expiry, because a timeout after broker submission is ambiguous and must not silently free capacity.
+- Reserve/release actions are written to an audit table in the same transaction.
+
+**Important boundary:** this is a storage primitive and is not yet wired into the Dhan or generic broker submission routes. It does not measure filled positions, holdings, realized/unrealized P&L or daily loss, and it must not be treated as a complete account-exposure control or as authorization to enable live trading.
