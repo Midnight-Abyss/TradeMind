@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { timingSafeEqual } from 'node:crypto';
 import { validateOrderRisk } from './risk-manager.js';
+import storage from './storage.js';
 
 const app = new Hono();
 const allowedOrigins = new Set(
@@ -221,8 +222,58 @@ app.post('/api/trade/execute', async (c) => {
     return c.json({ success: false, error: riskError }, 403);
   }
 
-  const result = await executeTrade(broker, { symbol, action, qty, orderType, price });
-  return c.json(result, result.success ? 200 : 502);
+  const idempotencyKey = c.req.header('Idempotency-Key') || '';
+  if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+    return c.json({ success: false, error: 'A valid Idempotency-Key header (16-128 safe characters) is required.' }, 400);
+  }
+
+  try {
+    if (!await storage.init()) {
+      return c.json({ success: false, error: 'Live execution requires configured durable PostgreSQL storage.' }, 503);
+    }
+  } catch {
+    return c.json({ success: false, error: 'Durable trade storage is unavailable; execution was not submitted.' }, 503);
+  }
+
+  let orderIntentId;
+  try {
+    orderIntentId = await storage.createOrderIntent({
+      idempotencyKey,
+      broker,
+      order: { symbol, action, qty, orderType, price: orderType === 'LIMIT' ? price : null }
+    });
+  } catch (error) {
+    if (error?.code === 'DUPLICATE_ORDER_INTENT') {
+      return c.json({ success: false, error: 'This Idempotency-Key has already been used; reconcile the existing order before retrying.' }, 409);
+    }
+    return c.json({ success: false, error: 'Could not persist the order intent; execution was not submitted.' }, 503);
+  }
+
+  let result;
+  try {
+    result = await executeTrade(broker, { symbol, action, qty, orderType, price });
+  } catch {
+    result = { success: false, error: 'broker_outcome_unknown' };
+  }
+
+  const intentStatus = result.success
+    ? 'accepted'
+    : (Number.isInteger(result.status) && result.status >= 400 && result.status < 500
+      ? 'rejected'
+      : 'reconciliation_required');
+  try {
+    await storage.updateOrderIntent(orderIntentId, intentStatus, result);
+  } catch {
+    return c.json({
+      success: false,
+      error: 'Broker response could not be committed to the durable ledger; reconcile before any retry.',
+      orderIntentId,
+      reconciliationRequired: true,
+      brokerResponseReceived: Boolean(result.success || result.status)
+    }, 503);
+  }
+
+  return c.json({ ...result, orderIntentId }, result.success ? 200 : 502);
 });
 
 app.get('/api/evolution/status', async (c) => {
