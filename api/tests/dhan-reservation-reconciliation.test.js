@@ -155,12 +155,12 @@ test("Dhan reservation release requires broker-terminal zero-fill evidence and i
   await adapter.init();
   await assert.rejects(adapter.releaseReconciledDhanReservation(correlationId, {
     actor: "risk-operator-1", reason: "Manual release after verified terminal state"
-  }), /only broker-confirmed/);
+  }), /recently reconciled/);
   brokerStatus = "CANCELLED";
   filledQuantity = 1;
   await assert.rejects(adapter.releaseReconciledDhanReservation(correlationId, {
     actor: "risk-operator-1", reason: "Manual release after verified terminal state"
-  }), /only broker-confirmed/);
+  }), /recently reconciled/);
   filledQuantity = 0;
   assert.equal(await adapter.releaseReconciledDhanReservation(correlationId, {
     actor: "risk-operator-1", reason: "Broker confirms cancellation with no executed quantity"
