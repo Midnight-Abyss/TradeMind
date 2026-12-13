@@ -126,7 +126,7 @@ test("Dhan observation storage rejects fill regression, terminal-state regressio
 
 test("Dhan reservation release requires broker-terminal zero-fill evidence and is audited", async () => {
   const statements = [];
-  let brokerStatus = "REJECTED";
+  let brokerStatus = "PENDING";
   let filledQuantity = 0;
   const pool = {
     async query() { return { rowCount: 0, rows: [] }; },
