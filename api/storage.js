@@ -14,6 +14,7 @@ export class TradeStorage {
   }
 
   async init() {
+    if (this.ready) return true;
     this.ready = false;
     if (!this.adapter && process.env.DATABASE_URL) {
       const { createPostgresAdapter } = await import("./postgres-storage.js");
