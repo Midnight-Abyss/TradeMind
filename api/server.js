@@ -35,13 +35,6 @@ function isLiveExecutionEnabled() {
     process.env.TRADEMIND_LIVE_TRADING_ACK === 'I_UNDERSTAND_LIVE_ORDERS';
 }
 
-// Broker configurations
-const BROKERS = {
-  dhan: { apiKey: process.env.DHAN_ACCESS_TOKEN, clientId: process.env.DHAN_CLIENT_ID, baseUrl: 'https://api.dhan.co' },
-  upstox: { apiKey: process.env.UPSTOX_API_KEY, baseUrl: 'https://api.upstox.com' },
-  shoonya: { apiKey: process.env.SHOONYA_API_KEY, baseUrl: 'https://api.shoonya.com' }
-};
-
 // Market data cache
 let marketCache = {
   nifty: null,
@@ -90,34 +83,6 @@ async function fetchSentiment() {
       { headline: 'Oil prices stabilise', sentiment: 'neutral' }
     ]
   };
-}
-
-// Execute trade via broker
-async function executeTrade(broker, order) {
-  const config = BROKERS[broker];
-  if (!config?.apiKey) {
-    return { success: false, error: 'Broker not configured. Please add API keys in Settings.' };
-  }
-  
-  try {
-    // Broker-specific implementation
-    const response = await fetch(`${config.baseUrl}/v2/orders`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${config.apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(order)
-    });
-    
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      return { success: false, error: result.message || `Broker rejected the order (${response.status})`, status: response.status };
-    }
-    return { success: true, orderId: result.orderId, data: result };
-  } catch (e) {
-    return { success: false, error: e.message };
-  }
 }
 
 // AI Chat handler with market context
@@ -226,6 +191,15 @@ app.post('/api/trade/execute', async (c) => {
   if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
     return c.json({ success: false, error: 'A valid Idempotency-Key header (16-128 safe characters) is required.' }, 400);
   }
+
+  // Upstox and Shoonya do not share a generic /v2/orders contract. Until
+  // broker-specific adapters implement submit + authoritative reconciliation,
+  // this route must not make an outbound request or create a misleading intent.
+  return c.json({
+    success: false,
+    error: 'Broker-specific execution and reconciliation are not implemented for this route.',
+    executionSubmitted: false
+  }, 503);
 
   try {
     if (!await storage.init()) {
