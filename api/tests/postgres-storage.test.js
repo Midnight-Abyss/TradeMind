@@ -50,11 +50,11 @@ test("PostgreSQL adapter permits explicit reconciliation of ambiguous order inte
   );
   await assert.rejects(
     adapter.resolveOrderIntent("intent-1", "accepted", null),
-    /authoritative broker reconciliation evidence/
+    /Authoritative broker reconciliation evidence/
   );
   await assert.rejects(
     adapter.resolveOrderIntent("intent-1", "accepted", {}),
-    /authoritative broker reconciliation evidence/
+    /Authoritative broker reconciliation evidence/
   );
   assert.equal(await adapter.resolveOrderIntent(
     "intent-1", "accepted", { brokerOrderId: "b-1", source: "broker-reconciliation" }
