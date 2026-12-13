@@ -230,3 +230,16 @@ See [UPGRADE_ROADMAP.md](UPGRADE_ROADMAP.md) for prioritized gaps, implementatio
 - The generic `/api/trade/execute` endpoint is disabled for Upstox and Shoonya until broker-specific adapters implement the correct API contract, durable submission semantics, order-book lookup, and authoritative reconciliation. It returns HTTP 503 with `executionSubmitted: false` and sends no broker request.
 - Dhan has a separate authenticated router and adapter with sandbox-by-default behavior and independent live-trading gates. Do not use the generic endpoint for Dhan.
 - A successful API response from a broker is not, by itself, a reconciled fill or settled position. Verify broker-side order state before updating portfolio or exposure records.
+
+
+### Read-only Upstox and Shoonya order reconciliation
+
+The optional `api/broker-reconciliation.js` module provides separate, read-only clients for:
+- Upstox: `GET https://api.upstox.com/v2/order/details?order_id=...` using a server-side Bearer token.
+- Shoonya: `POST https://api.shoonya.com/NorenWClientAPI/OrderBook` using the provider's `jData` + `jKey` form contract; the adapter selects exactly one matching `norenordno`.
+
+Both clients normalize provider-specific fields into a common evidence shape. `reconcileOrderIntent()` then compares broker, symbol, side and quantity against the durable PostgreSQL intent before resolving it. PostgreSQL independently repeats the symbol/side/quantity checks in the conditional update, so direct callers cannot bypass the match.
+
+Only a provider status of `COMPLETE` (normalized to `accepted`) or `REJECTED` can resolve the intent. Open, pending, partially filled, cancelled, missing, ambiguous and unknown states remain unresolved for further observation or operator review. This is a read-only lookup path; it does not submit, modify or cancel orders, update positions, or post financial ledger entries. Tokens must be injected from a server-side secret manager. No live execution is enabled by this module.
+
+Provider contracts: [Upstox Get Order Details](https://upstox.com/developer/api-documentation/get-order-details/) · [Shoonya Order Book](https://shoonya.com/api-documentation/order-book).
