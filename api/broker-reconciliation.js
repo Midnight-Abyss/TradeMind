@@ -107,7 +107,7 @@ function normalizeShoonyaOrder(payload, expectedOrderId) {
     side,
     observedStatus: parseOrderState(order.status),
     rawStatus: String(order.status),
-    observedAt: order norentm || order.ordenttm || new Date().toISOString(),
+    observedAt: order.norentm || order.ordenttm || new Date().toISOString(),
     source: "broker-api"
   };
 }
