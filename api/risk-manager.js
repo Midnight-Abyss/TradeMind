@@ -31,6 +31,10 @@ export function validateOrderRisk(
     return `Quantity must be between 1 and ${limits.maxOrderQuantity}`;
   }
 
+  if (price !== undefined && (!Number.isFinite(price) || price <= 0)) {
+    return "Price must be a positive finite number";
+  }
+
   if (!live) return null;
   if (!Number.isSafeInteger(quantity) || quantity < 1) {
     return "Live order quantity is required";
