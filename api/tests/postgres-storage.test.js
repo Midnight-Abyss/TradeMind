@@ -28,3 +28,33 @@ test("PostgreSQL adapter refuses operations before initialization", async () => 
   const adapter = new PostgresTradeAdapter({ pool: { query: async () => ({ rowCount: 0, rows: [] }) } });
   await assert.rejects(adapter.getPortfolio(), /not initialized/);
 });
+
+
+test("PostgreSQL adapter permits explicit reconciliation of ambiguous order intents", async () => {
+  const statements = [];
+  const pool = {
+    async query(sql, params = []) {
+      statements.push({ sql, params });
+      if (sql.includes("UPDATE trade_order_intents")) return { rowCount: 1, rows: [] };
+      if (sql.includes("SELECT id, idempotency_key")) {
+        return { rowCount: 1, rows: [{ id: params[0], status: "reconciliation_required" }] };
+      }
+      return { rowCount: 0, rows: [] };
+    }
+  };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+  await assert.rejects(
+    adapter.resolveOrderIntent("intent-1", "created", { brokerOrderId: "b-1" }),
+    /accepted or rejected/
+  );
+  await assert.rejects(
+    adapter.resolveOrderIntent("intent-1", "accepted", null),
+    /authoritative broker reconciliation evidence/
+  );
+  assert.equal(await adapter.resolveOrderIntent(
+    "intent-1", "accepted", { brokerOrderId: "b-1", source: "broker-reconciliation" }
+  ), true);
+  assert.match(statements.at(-1).sql, /status IN \('created', 'reconciliation_required'\)/);
+  assert.equal(statements.at(-1).params[1], "accepted");
+});
