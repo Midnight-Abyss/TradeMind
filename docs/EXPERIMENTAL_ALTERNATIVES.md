@@ -19,3 +19,7 @@ Persistence portability can proceed independently of queues. Keep broker reconci
 
 ## Acceptance
 Idempotent jobs, transaction semantics, account isolation, provider parity tests, no implicit live trading.
+
+## AWS emerging capability to evaluate
+
+- **Aurora DSQL (Mumbai):** AWS announced single-Region availability in ap-south-1 and later multi-Region cluster support in Mumbai/Singapore. Treat this as a separate compatibility experiment, not a drop-in replacement for the current PostgreSQL adapter. Validate migration support, transaction semantics, advisory-lock usage, isolation and broker reservation invariants before considering it for trading state. See https://aws.amazon.com/about-aws/whats-new/2026/05/amazon-aurora-dsql-five-additional-aws-regions/ and https://aws.amazon.com/about-aws/whats-new/2026/07/amazon-aurora-dsql-adds-multi-region-clusters-four-more-regions/.
