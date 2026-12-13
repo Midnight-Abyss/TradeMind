@@ -1,4 +1,4 @@
-name: TradeMind API CI
+name: Rowan | Trading API CI
 
 on:
   push:
