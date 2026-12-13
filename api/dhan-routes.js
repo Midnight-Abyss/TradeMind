@@ -340,6 +340,42 @@ app.get("/api/dhan/risk-reservations/:correlationId/reconcile", async (c) => {
   }
 });
 
+app.post("/api/dhan/risk-reservations/:correlationId/release", async (c) => {
+  const { correlationId } = c.req.param();
+  if (!/^[a-f0-9]{24}$/.test(correlationId)) {
+    return c.json({ error: "Invalid reservation correlation ID" }, 400);
+  }
+  const expectedOperatorToken = process.env.TRADE_RISK_OPERATOR_TOKEN || "";
+  const actor = process.env.TRADE_RISK_OPERATOR_ID || "";
+  if (!expectedOperatorToken || !actor) {
+    return c.json({ error: "Dedicated risk-operator credentials are not configured" }, 503);
+  }
+  if (!constantTimeTokenMatch(c.req.header("X-Trade-Operator-Token") || "", expectedOperatorToken)) {
+    return c.json({ error: "Risk-operator authorization required" }, 401);
+  }
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some((key) => key !== "reason") ||
+      typeof body.reason !== "string" || body.reason.trim().length < 8 || body.reason.length > 500) {
+    return c.json({ error: "An 8-500 character release reason is required" }, 400);
+  }
+  try {
+    const storage = await getRiskStorage();
+    await storage.releaseReconciledDhanReservation(correlationId, {
+      actor,
+      reason: body.reason
+    });
+    return c.json({ correlationId, reservationStatus: "released" });
+  } catch (error) {
+    const conflict = /only broker-confirmed|not found/i.test(error?.message || "");
+    return c.json({
+      error: conflict ? "Reservation is not eligible for release" :
+        "Risk reservation release failed",
+      capacityReleased: false
+    }, conflict ? 409 : 503);
+  }
+});
+
 app.get("/api/dhan/orders", (c) => proxyDhan(c, "/v2/orders"));
 app.get("/api/dhan/orders/:orderId", (c) => {
   const { orderId } = c.req.param();
