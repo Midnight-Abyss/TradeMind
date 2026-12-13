@@ -47,3 +47,11 @@ No default live orders, no secrets in source, deterministic paper replay, risk l
 - [x] Treat broker error/rejection responses as rejected orders; do not record them as open positions.
 - [x] Size orders using a copied intent object so the caller's signal is not mutated.
 - [ ] Persist order intents and daily risk state; this slice remains an in-process control and is not a durable risk ledger.
+
+
+## Implementation update — 2026-12-13
+
+### Pre-trade validation
+- Reject non-finite and non-positive prices in sandbox and live validation paths, with regression coverage for NaN, infinities, zero and negative prices.
+
+This slice is committed to `main`. CI and regression-test status are tracked in the implementation batch report; unresolved higher-priority roadmap items remain open.
