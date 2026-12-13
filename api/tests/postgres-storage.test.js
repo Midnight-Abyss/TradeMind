@@ -74,8 +74,7 @@ test("PostgreSQL reconciliation rejects incomplete or mismatched provider eviden
   const pool = {
     async query(sql, params = []) {
       if (sql.includes("UPDATE trade_order_intents")) {
-        assert.equal(params[3], "upstox");
-        return { rowCount: 1, rows: [] };
+        return { rowCount: params[3] === "upstox" ? 1 : 0, rows: [] };
       }
       return { rowCount: 0, rows: [] };
     }
@@ -89,8 +88,11 @@ test("PostgreSQL reconciliation rejects incomplete or mismatched provider eviden
     observedAt: "2026-12-13T12:00:00.000Z",
     source: "broker-api"
   };
+  await assert.rejects(
+    adapter.resolveOrderIntent("intent-1", "accepted", { ...base, broker: "shoonya" }),
+    /broker mismatch/
+  );
   for (const invalid of [
-    { ...base, broker: "shoonya" },
     { ...base, brokerOrderId: "" },
     { ...base, observedStatus: "rejected" },
     { ...base, observedAt: "not-a-date" },
