@@ -65,3 +65,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Duplicate idempotency keys are rejected; broker outcomes that are ambiguous are recorded as `reconciliation_required` rather than being treated as safe-to-retry failures.
 - This does not enable live trading. Existing multi-flag live-execution gates remain in place, and no database credentials or broker credentials are committed.
 - Deployment still requires provisioning PostgreSQL, configuring `DATABASE_URL`, applying network/TLS policy, and testing reconciliation against the selected broker in paper mode before any live activation.
+
+
+## Implementation update — 2026-12-13 (order-intent reconciliation)
+
+- Added explicit PostgreSQL order-intent lookup and a guarded reconciliation transition from `created` or `reconciliation_required` to `accepted` or `rejected`.
+- Resolution requires a non-empty authoritative broker response object; terminal outcomes cannot be silently overwritten.
+- This is a storage primitive, not an operator-facing reconciliation workflow. A trusted operator/service must obtain broker-side evidence before calling it. No automatic retry or live-order activation is introduced.
+- Remaining P0: persist daily and per-position exposure limits, implement broker-side reconciliation retrieval, and validate crash recovery against a paper account.
