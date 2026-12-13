@@ -141,3 +141,48 @@ test("live execution requires the explicit acknowledgement in addition to mode f
     assert.equal(response.status, 403);
   });
 });
+
+
+test("generic Upstox/Shoonya route never submits without broker-specific adapter and reconciliation", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "test-secret",
+    TRADE_EXECUTION_ENABLED: "true",
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS",
+    MAX_ORDER_QTY: "1",
+    MAX_ORDER_NOTIONAL: "5000"
+  }, async () => {
+    const originalFetch = globalThis.fetch;
+    let outboundRequests = 0;
+    globalThis.fetch = async () => {
+      outboundRequests += 1;
+      throw new Error("Unexpected broker network request");
+    };
+    try {
+      const response = await app.request("/api/trade/execute", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer test-secret",
+          "Idempotency-Key": "rowan-test-key-0001"
+        },
+        body: JSON.stringify({
+          broker: "upstox",
+          symbol: "INFY",
+          action: "BUY",
+          qty: 1,
+          orderType: "LIMIT",
+          price: 100
+        })
+      });
+      const payload = await response.json();
+      assert.equal(response.status, 503);
+      assert.equal(payload.executionSubmitted, false);
+      assert.match(payload.error, /Broker-specific execution and reconciliation/);
+      assert.equal(outboundRequests, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
