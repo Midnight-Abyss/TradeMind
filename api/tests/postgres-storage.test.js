@@ -69,8 +69,11 @@ test("PostgreSQL adapter permits explicit reconciliation of ambiguous order inte
     }
   ), true);
   assert.match(statements.at(-1).sql, /status IN \('created', 'reconciliation_required'\)/);
+  assert.match(statements.at(-1).sql, /order_data->>'symbol'/);
+  assert.match(statements.at(-1).sql, /order_data->>'action'/);
   assert.equal(statements.at(-1).params[1], "accepted");
   assert.equal(statements.at(-1).params[3], "upstox");
+  assert.deepEqual(statements.at(-1).params.slice(4), ["TEST", 1, "BUY"]);
 });
 
 test("PostgreSQL reconciliation rejects incomplete or mismatched provider evidence", async () => {
@@ -102,7 +105,10 @@ test("PostgreSQL reconciliation rejects incomplete or mismatched provider eviden
     { ...base, brokerOrderId: "" },
     { ...base, observedStatus: "rejected" },
     { ...base, observedAt: "not-a-date" },
-    { ...base, source: "operator-assertion" }
+    { ...base, source: "operator-assertion" },
+    { ...base, symbol: "OTHER" },
+    { ...base, quantity: 2 },
+    { ...base, side: "SELL" }
   ]) {
     await assert.rejects(
       adapter.resolveOrderIntent("intent-1", "accepted", invalid),
