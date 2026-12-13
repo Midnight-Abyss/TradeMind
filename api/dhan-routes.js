@@ -97,7 +97,7 @@ function configuredMaxOrderQty() {
 
 function positiveLimit(name) {
   const raw = process.env[name];
-  if (raw === undefined || !/^(?:[0-9]+)(?:\\.[0-9]+)?$/.test(raw)) return null;
+  if (raw === undefined || !/^(?:[0-9]+)(?:\.[0-9]+)?$/.test(raw)) return null;
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : null;
 }
