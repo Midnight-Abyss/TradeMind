@@ -89,3 +89,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - The generic live route now returns an explicit not-submitted response and never calls `fetch` or writes an order intent.
 - Added a regression test that enables all live flags, submits a valid bounded limit order, and proves zero outbound broker requests occur.
 - The Dhan-specific adapter and router are unaffected by this generic-route guard.
+
+
+## Implementation update — 2026-12-14 (market-data provenance and synthetic-signal removal)
+
+- Removed hardcoded NIFTY/BANK NIFTY/SENSEX prices from the server quote path. The route now consumes timestamped third-party quote series and reports unavailable when the provider fails or returns no valid close.
+- Added a 10-second provider request timeout in the Yahoo Finance connector.
+- Removed fabricated sentiment values and hardcoded buy/sell recommendations from chat responses; the static signal route now returns HTTP 503 until a verified strategy and risk-validation pipeline is connected.
+- This does not establish market-data licensing, uptime, exchange-authoritative accuracy, or real-time delivery. Provider timestamps and outage states remain visible to callers.
