@@ -133,3 +133,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Broker evidence must bind to the same broker, order ID format, symbol, quantity, side and terminal status, and must carry the explicit `broker-api` provenance marker plus a timezone-qualified timestamp.
 - Direct adapter callers can no longer resolve an order using an arbitrary non-empty JSON object. The broker-specific route remains read-only and live submission remains disabled.
 - This is validation at the persistence boundary; it does not replace signed broker responses, independent broker-side audit trails or crash-recovery testing.
+
+
+## Implementation update — 2026-12-14 (Dhan live mutation release gate)
+
+- Disabled live Dhan order submission, modification and cancellation in both the authenticated Hono routes and the direct `DhanAdapter` class, even when all four operator acknowledgement flags are present.
+- Read-only live market-data/profile access remains separately governed by the existing route authentication and provider configuration; sandbox order simulation remains available.
+- Regression tests prove that valid live mutation requests return HTTP 503 or a non-submitted adapter result and make zero broker network calls.
+- This is an intentional release hold until durable order intents, portfolio/position exposure reservations, broker-side reconciliation and crash-safe recovery are integrated. The acknowledgement flags alone are not a production authorization boundary.
