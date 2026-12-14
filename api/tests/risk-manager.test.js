@@ -199,3 +199,39 @@ test("non-finite and non-positive prices are rejected in every execution mode", 
   }
   assert.equal(validateOrderRisk({ quantity: 1, price: 10, orderType: "LIMIT" }), null);
 });
+
+
+test("ExecutionEngine blocks every live adapter even when all operator flags are enabled", async () => {
+  const { ExecutionEngine } = await import("../broker.js");
+  const names = [
+    "TRADE_EXECUTION_ENABLED",
+    "TRADE_EXECUTION_MODE",
+    "TRADEMIND_ENABLE_LIVE_TRADING",
+    "TRADEMIND_LIVE_TRADING_ACK"
+  ];
+  const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  Object.assign(process.env, {
+    TRADE_EXECUTION_ENABLED: "true",
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS"
+  });
+  const calls = [];
+  try {
+    const engine = new ExecutionEngine();
+    const result = await engine.execute(
+      { symbol: "TEST", action: "BUY", quantity: 1, price: 100, orderType: "LIMIT" },
+      { adapter: { isSandbox: false }, placeOrder: async (order) => calls.push(order) },
+      10000
+    );
+    assert.equal(result.rejected, true);
+    assert.equal(result.code, "LIVE_EXECUTION_NOT_RELEASED");
+    assert.match(result.reason, /exposure reservations and crash-safe broker reconciliation/);
+    assert.equal(calls.length, 0);
+  } finally {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  }
+});
