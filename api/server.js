@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { timingSafeEqual } from 'node:crypto';
 import { validateOrderRisk } from './risk-manager.js';
+import { marketFeed } from './market-data.js';
 
 const app = new Hono();
 const allowedOrigins = new Set(
@@ -36,79 +37,85 @@ function isLiveExecutionEnabled() {
 
 // Market data cache
 let marketCache = {
-  nifty: null,
-  banknifty: null,
-  sensex: null,
-  indices: [],
-  topGainer: [],
-  topLoser: [],
-  futures: [],
-  options: []
+  available: false,
+  reason: 'MARKET_DATA_NOT_YET_FETCHED',
+  updatedAt: null
 };
 
-// Fetch NSE/BSE market data
+// Fetch third-party market data. Never substitute fabricated prices when the provider fails.
+function latestQuote(data) {
+  if (!data || !Array.isArray(data.close) || !Array.isArray(data.timestamps) || data.close.length === 0) {
+    throw new Error('Market data provider returned an empty quote series');
+  }
+  let index = data.close.length - 1;
+  while (index >= 0 && (!Number.isFinite(data.close[index]) || data.close[index] <= 0)) index -= 1;
+  if (index < 0) throw new Error('Market data provider returned no valid closing price');
+  const price = data.close[index];
+  let previousIndex = index - 1;
+  while (previousIndex >= 0 && (!Number.isFinite(data.close[previousIndex]) || data.close[previousIndex] <= 0)) previousIndex -= 1;
+  const previous = previousIndex >= 0 ? data.close[previousIndex] : price;
+  return {
+    price,
+    change: previous > 0 ? Number((((price - previous) / previous) * 100).toFixed(4)) : 0,
+    timestamp: data.timestamps[index],
+    source: 'Yahoo Finance'
+  };
+}
+
 async function fetchMarketData() {
   try {
-    // NSE data
-    const nseResp = await fetch('https://www.nseindia.com/api/option-chain-equity?symbol=NIFTY', {
-      headers: { 'User-Agent': 'Mozilla/5.0' }
-    });
-    
-    // Fallback mock data
+    const [nifty, banknifty, sensex] = await Promise.all([
+      marketFeed.getYahooData('^NSEI', '1d', '5d'),
+      marketFeed.getYahooData('^NSEBANK', '1d', '5d'),
+      marketFeed.getYahooData('^BSESN', '1d', '5d')
+    ]);
     marketCache = {
-      nifty: { price: 24421.50, change: 0.85, high: 24550.20, low: 24300.10 },
-      banknifty: { price: 51234.20, change: 1.12, high: 51500.00, low: 50800.50 },
-      sensex: { price: 80345.60, change: 0.72, high: 80700.00, low: 80100.30 },
+      available: true,
+      provider: 'Yahoo Finance',
+      nifty: latestQuote(nifty),
+      banknifty: latestQuote(banknifty),
+      sensex: latestQuote(sensex),
       updatedAt: new Date().toISOString()
     };
-  } catch (e) {
-    console.error('Market data fetch error:', e.message);
+  } catch {
+    marketCache = {
+      available: false,
+      reason: 'MARKET_DATA_UNAVAILABLE',
+      updatedAt: new Date().toISOString()
+    };
   }
   return marketCache;
 }
 
-// Sentiment analysis from news/social
+// Sentiment is unavailable until connected to a timestamped, attributable source.
 async function fetchSentiment() {
-  return {
-    overall: 'Bullish',
-    fii: '+₹423 Cr',
-    dii: '-₹156 Cr',
-    retail: 'Neutral',
-    vix: 13.45,
-    fearGreed: 68,
-    news: [
-      { headline: 'RBI keeps rates unchanged, dovish stance', sentiment: 'positive' },
-      { headline: 'Global markets rally on US jobs data', sentiment: 'positive' },
-      { headline: 'Oil prices stabilise', sentiment: 'neutral' }
-    ]
-  };
+  return { available: false, reason: 'SENTIMENT_SOURCE_NOT_CONFIGURED' };
 }
 
 // AI Chat handler with market context
 async function handleChat(message, context) {
   const marketData = await fetchMarketData();
-  const sentiment = await fetchSentiment();
-  
-  const lowerMsg = message.toLowerCase();
-  
-  // Intent detection
+  if (!marketData.available) {
+    return 'Market data is currently unavailable from the configured provider. No live quote, sentiment, or trading signal is being inferred. Retry after the data feed recovers.';
+  }
+
+  const lowerMsg = String(message || '').toLowerCase();
+  if (lowerMsg.includes('buy') || lowerMsg.includes('stock') || lowerMsg.includes('signal')) {
+    return 'No actionable trading signal is available from this endpoint. Strategy outputs require a verified strategy run, timestamped market inputs, and risk validation; static example recommendations are disabled.';
+  }
   if (lowerMsg.includes('nifty') || lowerMsg.includes('market')) {
-    return `📊 **Current Market Status**\n\n**NIFTY 50**: ₹${marketData.nifty.price.toLocaleString('en-IN')} (${marketData.nifty.change > 0 ? '+' : ''}${marketData.nifty.change}%)\n**BANK NIFTY**: ₹${marketData.banknifty.price.toLocaleString('en-IN')} (${marketData.banknifty.change > 0 ? '+' : ''}${marketData.banknifty.change}%)\n**SENSEX**: ₹${marketData.sensex.price.toLocaleString('en-IN')} (${marketData.sensex.change > 0 ? '+' : ''}${marketData.sensex.change}%)\n\n**Market Mood**: ${sentiment.overall} (FII: ${sentiment.fii})\n\nBased on current technicals, NIFTY shows strength above 24350 support. Looking for potential breakout above 24550 with volume confirmation.`;
+    const quoteLine = (label, quote) =>
+      '**' + label + '**: ' + quote.price.toLocaleString('en-IN') + ' (' +
+      (quote.change > 0 ? '+' : '') + quote.change + '%) — data timestamp: ' + quote.timestamp;
+    return [
+      '**Market data snapshot** (third-party provider; not guaranteed real-time)',
+      quoteLine('NIFTY 50', marketData.nifty),
+      quoteLine('BANK NIFTY', marketData.banknifty),
+      quoteLine('SENSEX', marketData.sensex),
+      'Sentiment data is unavailable; no sentiment-based inference is included.'
+    ].join('\\n\\n');
   }
-  
-  if (lowerMsg.includes('buy') || lowerMsg.includes('stock')) {
-    return `📈 **Top Buy Signals**\n\n1. **RELIANCE** - ₹2912.50\n   Target: ₹2980 | Stop: ₹2860\n   Confidence: 87%\n\n2. **HDFCBANK** - ₹1645.20\n   Target: ₹1680 | Stop: ₹1620\n   Confidence: 82%\n\n3. **TCS** - ₹4124.00\n   Target: ₹4200 | Stop: ₹4080\n   Confidence: 79%\n\nThese signals are based on RSI+MACD crossover and volume analysis. Trade with proper risk management.`;
-  }
-  
-  if (lowerMsg.includes('strategy') || lowerMsg.includes('evolution')) {
-    return `🧬 **Evolution Status**\n\nCurrent generation: 42\nPopulation: 100 strategies\nBest performing: RSI+MACD Momentum (68% win rate, +2.3% return)\n\nThe evolutionary engine is continuously optimizing strategies based on:\n- Historical backtesting (5 years)\n- Real-time market conditions\n- Risk-adjusted returns\n- Maximum drawdown constraints\n\nWould you like me to run an evolution cycle or view specific strategy details?`;
-  }
-  
-  if (lowerMsg.includes('help') || lowerMsg.includes('how')) {
-    return `🤖 **How I Can Help You**\n\n**Ask me about:**\n- Market analysis and trends\n- Stock recommendations\n- Trade execution\n- Strategy optimization\n- Risk management\n- News impact analysis\n\n**Example queries:**\n- "What's the market doing?"\n- "Give me buy signals for tomorrow"\n- "Explain my last trade"\n- "Run strategy evolution"\n- "What's the FII activity?"\n\nJust type naturally and I'll help you make informed trading decisions!`;
-  }
-  
-  return `I understand you're asking about "${message}". Currently, the Indian market shows ${sentiment.overall.toLowerCase()} sentiment. NIFTY is at ₹${marketData.nifty.price.toLocaleString('en-IN')} with ${marketData.nifty.change > 0 ? 'positive' : 'negative'} momentum.\n\nCould you clarify what specifically you'd like to know? Try asking about:\n- "What's the market doing?"\n- "Buy signals for today"\n- "My portfolio status"\n- "Market news impact"`;
+  return 'I can report timestamped market snapshots when the provider is available. I will not fabricate prices, sentiment, or buy/sell recommendations.';
 }
 
 // Routes
@@ -122,19 +129,12 @@ app.get('/api/market/sentiment', async (c) => {
   return c.json(data);
 });
 
-app.get('/api/market/signals', async (c) => {
-  const signals = {
-    buy: [
-      { symbol: 'RELIANCE', ltp: 2912.50, target: 2980, stop: 2860, confidence: 87, timeframe: 'Intraday' },
-      { symbol: 'HDFCBANK', ltp: 1645.20, target: 1680, stop: 1620, confidence: 82, timeframe: 'Intraday' },
-      { symbol: 'TCS', ltp: 4124.00, target: 4200, stop: 4080, confidence: 79, timeframe: 'Swing' }
-    ],
-    sell: [
-      { symbol: 'IRCTC', ltp: 892.30, target: 865, stop: 910, confidence: 75, timeframe: 'Intraday' },
-      { symbol: 'ZOMATO', ltp: 248.50, target: 235, stop: 258, confidence: 71, timeframe: 'Intraday' }
-    ]
-  };
-  return c.json(signals);
+app.get('/api/market/signals', (c) => {
+  return c.json({
+    available: false,
+    error: 'SIGNAL_ENGINE_NOT_CONFIGURED',
+    message: 'Static sample recommendations are disabled. Signals require a verified strategy run and risk validation.'
+  }, 503);
 });
 
 app.post('/api/chat', async (c) => {
