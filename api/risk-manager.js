@@ -18,6 +18,11 @@ function configuredMaxNotional(env) {
 export function getRiskLimits(env = process.env) {
   return {
     killSwitch: env.TRADE_KILL_SWITCH === "true",
+    liveExecutionEnabled:
+      env.TRADE_EXECUTION_ENABLED === "true" &&
+      env.TRADE_EXECUTION_MODE === "live" &&
+      env.TRADEMIND_ENABLE_LIVE_TRADING === "true" &&
+      env.TRADEMIND_LIVE_TRADING_ACK === "I_UNDERSTAND_LIVE_ORDERS",
     maxOrderQuantity: configuredMaxQuantity(env),
     maxOrderNotional: configuredMaxNotional(env)
   };
@@ -45,6 +50,9 @@ export function validateOrderRisk(
   }
   if (orderType !== "LIMIT") {
     return "Live execution is restricted to LIMIT orders until market-price exposure checks are available";
+  }
+  if (!limits.liveExecutionEnabled) {
+    return "Live execution requires all explicit mode, enablement and operator acknowledgement flags";
   }
   if (!Number.isFinite(price) || price <= 0) {
     return "Live LIMIT orders require a positive limit price";
