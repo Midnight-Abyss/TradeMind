@@ -104,7 +104,7 @@ export class ShoonyaOrderReconciliationClient {
     return {
       broker: "shoonya", brokerOrderId: safeId, symbol: row.tsym.toUpperCase(),
       quantity: parseQuantity(row.qty), side, observedStatus: normalizeStatus(row.status),
-      rawStatus: String(row.status), observedAt: parseTimestamp(row.exch_tm || row.norentm || new Date().toISOString()),
+      rawStatus: String(row.status), observedAt: parseTimestamp(row.exch_tm || row.norentm),
       source: "broker-api"
     };
   }
