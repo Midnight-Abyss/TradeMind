@@ -145,3 +145,78 @@ test("PostgreSQL adapter rejects malformed order intents before persistence", as
     await assert.rejects(adapter.createOrderIntent(intent), TypeError);
   }
 });
+
+
+test("portfolio exposure reservation is transactional, idempotent and bounded", async () => {
+  const reservations = new Map();
+  const calls = [];
+  let released = false;
+  const client = {
+    async query(sql, params = []) {
+      calls.push(sql.trim().split(/\\s+/).slice(0, 4).join(" "));
+      if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rowCount: 0, rows: [] };
+      if (sql.includes("pg_advisory_xact_lock")) return { rowCount: 1, rows: [] };
+      if (sql.includes("COALESCE(SUM(reserved_notional)")) {
+        const total = [...reservations.values()].filter(x => x.status === "reserved").reduce((sum, x) => sum + x.notional, 0);
+        return { rowCount: 1, rows: [{ total: String(total) }] };
+      }
+      if (sql.includes("INSERT INTO trade_exposure_reservations")) {
+        const key = `${params[0]}:${params[1]}`;
+        if (reservations.has(key)) return { rowCount: 0, rows: [] };
+        const row = { id: reservations.size + 1, portfolio_id: params[0], idempotency_key: params[1], reserved_notional: String(params[6]), status: "reserved", notional: params[6] };
+        reservations.set(key, row);
+        return { rowCount: 1, rows: [row] };
+      }
+      throw new Error(`Unexpected SQL: ${sql}`);
+    },
+    release() { released = true; }
+  };
+  const pool = {
+    async query(sql) {
+      if (sql.includes("CREATE TABLE")) return { rowCount: 0, rows: [] };
+      throw new Error("Unexpected pool query");
+    },
+    async connect() { return client; }
+  };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+  const base = {
+    portfolioId: "portfolio-01",
+    idempotencyKey: "exposure-request-0001",
+    symbol: "TEST",
+    side: "BUY",
+    quantity: 2,
+    unitPrice: 100,
+    maxPortfolioExposure: 500
+  };
+  const created = await adapter.reservePortfolioExposure(base);
+  assert.equal(created.status, "reserved");
+  assert.equal(Number(created.reserved_notional), 200);
+  await assert.rejects(
+    adapter.reservePortfolioExposure(base),
+    error => error.code === "DUPLICATE_EXPOSURE_RESERVATION"
+  );
+  await assert.rejects(
+    adapter.reservePortfolioExposure({ ...base, idempotencyKey: "exposure-request-0002", quantity: 4 }),
+    error => error.code === "PORTFOLIO_EXPOSURE_LIMIT"
+  );
+  assert.ok(calls.includes("SELECT pg_advisory_xact_lock(hashtextextended($1,"));
+  assert.ok(calls.includes("ROLLBACK"));
+  assert.equal(released, true);
+});
+
+test("portfolio exposure reservation validates scope, amount and release identifiers", async () => {
+  const client = { async query() { return { rowCount: 0, rows: [{ total: "0" }] }; }, release() {} };
+  const pool = { async query() { return { rowCount: 0, rows: [] }; }, async connect() { return client; } };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+  await assert.rejects(adapter.reservePortfolioExposure({}), TypeError);
+  await assert.rejects(
+    adapter.reservePortfolioExposure({
+      portfolioId: "p", idempotencyKey: "exposure-request-0003",
+      symbol: "TEST", side: "BUY", quantity: 1, unitPrice: 10, maxPortfolioExposure: Infinity
+    }),
+    TypeError
+  );
+  await assert.rejects(adapter.releasePortfolioExposure("portfolio-01", "short"), TypeError);
+});
