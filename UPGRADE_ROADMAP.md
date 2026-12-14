@@ -99,3 +99,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - This does not establish market-data licensing, uptime, exchange-authoritative accuracy, or real-time delivery. Provider timestamps and outage states remain visible to callers.
 
 - Added Node regression tests for provider timestamp/price derivation, invalid quote rejection and the disabled static signal endpoint.
+
+
+## Implementation update — 2026-12-14 (read-only broker reconciliation adapters)
+
+- Restored the missing broker-reconciliation module required by the existing regression suite, implementing read-only Upstox single-order lookup and Shoonya OrderBook lookup with distinct provider contracts.
+- Added strict broker order-ID, identity, quantity, side, status and timestamp validation, bounded request timeouts, and evidence binding against persisted order intent fields.
+- Pending broker state remains unresolved; mismatched or malformed evidence cannot reach the durable intent transition.
+- These adapters do not submit, modify or cancel orders. The generic live execution route remains HTTP 503 until submission semantics, durable intent, broker-side reconciliation and exposure accounting are integrated and reviewed.
