@@ -148,18 +148,6 @@ export class DhanAdapter {
       error: "Live order cancellation is not released until durable order intents, exposure reservations and crash-safe reconciliation are production-qualified.",
       code: "LIVE_EXECUTION_NOT_RELEASED"
     };
-    if (typeof orderId !== "string" || !/^\d{1,32}$/.test(orderId)) {
-      return { error: "Invalid order ID", code: "INVALID_ORDER_ID" };
-    }
-    try {
-      const response = await fetch(`${this.config.baseUrl}/v2/orders/${encodeURIComponent(orderId)}`, {
-        method: "DELETE",
-        headers: this.getHeaders()
-      });
-      return await response.json();
-    } catch (error) {
-      return { error: error.message };
-    }
   }
 
   // Get order book
