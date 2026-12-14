@@ -2,14 +2,16 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 
 const TERMINAL_STATES = new Set(["accepted", "rejected", "reconciliation_required"]);
-function decimalToFixedUnits(value, label) {
+function decimalToFixedUnits(value, label, { allowZero = false } = {}) {
   const raw = typeof value === "number" && Number.isFinite(value) ? String(value) : value;
-  if (typeof raw !== "string" || !/^(?:0|[1-9][0-9]{0,15})(?:\\.[0-9]{1,8})?$/.test(raw)) {
-    throw new TypeError(`${label} must be a positive decimal with at most 8 fractional digits`);
+  if (typeof raw !== "string" || !/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,8})?$/.test(raw)) {
+    throw new TypeError(`${label} must be a decimal with at most 8 fractional digits`);
   }
   const [whole, fraction = ""] = raw.split(".");
   const units = BigInt(whole) * 100000000n + BigInt(fraction.padEnd(8, "0"));
-  if (units <= 0n || units >= 10n ** 24n) throw new TypeError(`${label} is outside the supported numeric range`);
+  if ((!allowZero && units <= 0n) || units < 0n || units >= 10n ** 24n) {
+    throw new TypeError(`${label} is outside the supported numeric range`);
+  }
   return units;
 }
 
