@@ -47,7 +47,7 @@ class MarketDataFeed {
   async getYahooData(symbol, interval = '1d', range = '1y') {
     await this.rateLimitCheck();
     const url = `${DATA_SOURCES.yahoo}${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`;
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!response.ok) throw new Error(`Yahoo fetch failed: ${response.status}`);
     const json = await response.json();
     
