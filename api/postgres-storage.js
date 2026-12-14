@@ -2,6 +2,23 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 
 const TERMINAL_STATES = new Set(["accepted", "rejected", "reconciliation_required"]);
+function decimalToFixedUnits(value, label) {
+  const raw = typeof value === "number" && Number.isFinite(value) ? String(value) : value;
+  if (typeof raw !== "string" || !/^(?:0|[1-9][0-9]{0,15})(?:\\.[0-9]{1,8})?$/.test(raw)) {
+    throw new TypeError(`${label} must be a positive decimal with at most 8 fractional digits`);
+  }
+  const [whole, fraction = ""] = raw.split(".");
+  const units = BigInt(whole) * 100000000n + BigInt(fraction.padEnd(8, "0"));
+  if (units <= 0n || units >= 10n ** 24n) throw new TypeError(`${label} is outside the supported numeric range`);
+  return units;
+}
+
+function fixedUnitsToDecimal(units) {
+  const whole = units / 100000000n;
+  const fraction = String(units % 100000000n).padStart(8, "0").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : String(whole);
+}
+
 
 export class DuplicateOrderIntentError extends Error {
   constructor() {
@@ -235,14 +252,13 @@ export class PostgresTradeAdapter {
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000) {
       throw new TypeError("Exposure quantity must be a positive safe integer");
     }
-    if (!Number.isFinite(unitPrice) || unitPrice <= 0 ||
-        !Number.isFinite(maxPortfolioExposure) || maxPortfolioExposure <= 0) {
-      throw new TypeError("Exposure price and portfolio limit must be finite and positive");
-    }
-    const notional = quantity * unitPrice;
-    if (!Number.isFinite(notional) || notional <= 0) {
+    const unitPriceUnits = decimalToFixedUnits(unitPrice, "Exposure unit price");
+    const maxExposureUnits = decimalToFixedUnits(maxPortfolioExposure, "Portfolio exposure limit");
+    const notionalUnits = unitPriceUnits * BigInt(quantity);
+    if (notionalUnits <= 0n || notionalUnits >= 10n ** 24n) {
       throw new TypeError("Exposure notional is outside the supported numeric range");
     }
+    const notional = fixedUnitsToDecimal(notionalUnits);
 
     const client = await pool.connect();
     try {
@@ -254,8 +270,8 @@ export class PostgresTradeAdapter {
         "SELECT COALESCE(SUM(reserved_notional), 0)::numeric AS total FROM trade_exposure_reservations WHERE portfolio_id = $1 AND status = 'reserved'",
         [portfolioId]
       );
-      const current = Number(totals.rows[0]?.total ?? 0);
-      if (!Number.isFinite(current) || current < 0 || current + notional > maxPortfolioExposure) {
+      const currentUnits = decimalToFixedUnits(String(totals.rows[0]?.total ?? "0"), "Persisted portfolio exposure");
+      if (currentUnits + notionalUnits > maxExposureUnits) {
         const error = new Error("Portfolio exposure limit would be exceeded");
         error.code = "PORTFOLIO_EXPOSURE_LIMIT";
         throw error;
@@ -266,7 +282,7 @@ export class PostgresTradeAdapter {
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'reserved')
          ON CONFLICT (portfolio_id, idempotency_key) DO NOTHING
          RETURNING id, portfolio_id, idempotency_key, reserved_notional, status`,
-        [portfolioId, idempotencyKey, symbol, side, quantity, unitPrice, notional]
+        [portfolioId, idempotencyKey, symbol, side, quantity, fixedUnitsToDecimal(unitPriceUnits), notional]
       );
       if (inserted.rowCount !== 1) {
         const error = new Error("Exposure idempotency key has already been used");
