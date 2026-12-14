@@ -202,52 +202,20 @@ app.post('/api/trade/execute', async (c) => {
 
 });
 
-app.get('/api/evolution/status', async (c) => {
-  return c.json({
-    generation: 42,
-    population: 100,
-    bestStrategy: {
-      name: 'RSI+MACD Momentum',
-      winRate: 68,
-      return: 2.3,
-      sharpe: 1.42
-    },
-    topStrategies: [
-      { name: 'RSI+MACD Momentum', winRate: 68, return: 2.3 },
-      { name: 'Bollinger Breakout', winRate: 64, return: 1.8 },
-      { name: 'Volume Price Divergence', winRate: 71, return: 2.1 }
-    ]
-  });
+app.get('/api/evolution/status', (c) => {
+  return c.json({ available: false, error: 'EVOLUTION_STATE_NOT_CONFIGURED' }, 503);
 });
 
-app.post('/api/evolution/run', async (c) => {
-  // Run one evolution cycle
-  const result = {
-    generation: 43,
-    improvements: 3,
-    bestFitness: 142.5,
-    message: 'Evolution cycle completed. New strategy variants generated.'
-  };
-  return c.json(result);
+app.post('/api/evolution/run', (c) => {
+  return c.json({ available: false, error: 'EVOLUTION_RUNNER_NOT_CONFIGURED' }, 503);
 });
 
-app.get('/api/news', async (c) => {
-  const news = [
-    { title: 'RBI maintains dovish stance, markets rally', source: 'Economic Times', time: '2h ago', impact: 'positive' },
-    { title: 'FII buying continues for 5th day', source: 'MoneyControl', time: '3h ago', impact: 'positive' },
-    { title: 'Global cues positive, SGX Nifty up 0.5%', source: 'NDTV', time: '1h ago', impact: 'neutral' }
-  ];
-  return c.json(news);
+app.get('/api/news', (c) => {
+  return c.json({ available: false, error: 'NEWS_PROVIDER_NOT_CONFIGURED' }, 503);
 });
 
-app.get('/api/strategy/list', async (c) => {
-  return c.json({
-    strategies: [
-      { id: 1, name: 'RSI+MACD Momentum', active: true, winRate: 68, return: 2.3, trades: 156 },
-      { id: 2, name: 'Bollinger Band Breakout', active: true, winRate: 64, return: 1.8, trades: 89 },
-      { id: 3, name: 'Volume Price Divergence', active: false, winRate: 71, return: 2.1, trades: 45 }
-    ]
-  });
+app.get('/api/strategy/list', (c) => {
+  return c.json({ available: false, error: 'STRATEGY_REGISTRY_NOT_CONFIGURED' }, 503);
 });
 
 export default app;
