@@ -109,3 +109,10 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - These adapters do not submit, modify or cancel orders. The generic live execution route remains HTTP 503 until submission semantics, durable intent, broker-side reconciliation and exposure accounting are integrated and reviewed.
 
 - Disabled remaining static evolution, news and strategy-list responses. They now return explicit HTTP 503 unavailable states until real state/provider/registry implementations are connected; regression tests assert no fabricated state is returned.
+
+
+## Implementation update — 2026-12-14 (broker timestamp provenance)
+
+- Removed the Shoonya reconciliation fallback that substituted the local current time when the provider omitted its order timestamp.
+- Broker evidence now fails closed when neither provider timestamp field is present or parseable; a locally generated timestamp can no longer be mistaken for broker-observed evidence.
+- Added a regression test for missing provider timestamps. The broker adapters remain read-only and are not connected to live order submission.
