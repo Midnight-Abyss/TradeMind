@@ -25,3 +25,19 @@ test("static sample market signals remain disabled", async () => {
   assert.equal(body.available, false);
   assert.equal(body.error, "SIGNAL_ENGINE_NOT_CONFIGURED");
 });
+
+test("unconfigured evolution, news and strategy routes do not return fabricated state", async () => {
+  const checks = [
+    ["/api/evolution/status", "EVOLUTION_STATE_NOT_CONFIGURED"],
+    ["/api/evolution/run", "EVOLUTION_RUNNER_NOT_CONFIGURED", "POST"],
+    ["/api/news", "NEWS_PROVIDER_NOT_CONFIGURED"],
+    ["/api/strategy/list", "STRATEGY_REGISTRY_NOT_CONFIGURED"]
+  ];
+  for (const [path, error, method = "GET"] of checks) {
+    const response = await app.request(path, { method });
+    assert.equal(response.status, 503, path);
+    const body = await response.json();
+    assert.equal(body.available, false, path);
+    assert.equal(body.error, error, path);
+  }
+});
