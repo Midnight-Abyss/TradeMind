@@ -40,6 +40,22 @@ export class PostgresTradeAdapter {
         data JSONB NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS trade_exposure_reservations (
+        id BIGSERIAL PRIMARY KEY,
+        portfolio_id TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        unit_price NUMERIC(24, 8) NOT NULL CHECK (unit_price > 0),
+        reserved_notional NUMERIC(24, 8) NOT NULL CHECK (reserved_notional > 0),
+        status TEXT NOT NULL CHECK (status IN ('reserved', 'consumed', 'released')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (portfolio_id, idempotency_key)
+      );
+      CREATE INDEX IF NOT EXISTS trade_exposure_reservations_active_idx
+        ON trade_exposure_reservations (portfolio_id, status);
       CREATE TABLE IF NOT EXISTS trade_order_intents (
         id TEXT PRIMARY KEY,
         idempotency_key TEXT NOT NULL UNIQUE,
@@ -198,6 +214,87 @@ export class PostgresTradeAdapter {
     );
     if (result.rowCount !== 1) throw new Error("Order intent missing or already resolved");
     return true;
+  }
+
+  async reservePortfolioExposure(reservation) {
+    const pool = this._pool();
+    if (!reservation || typeof reservation !== "object" || Array.isArray(reservation)) {
+      throw new TypeError("Exposure reservation must be an object");
+    }
+    const { portfolioId, idempotencyKey, symbol, side, quantity, unitPrice, maxPortfolioExposure } = reservation;
+    if (typeof portfolioId !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(portfolioId)) {
+      throw new TypeError("A valid portfolio identifier is required");
+    }
+    if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+      throw new TypeError("A valid exposure idempotency key is required");
+    }
+    if (typeof symbol !== "string" || !/^[A-Z0-9._-]{1,24}$/.test(symbol)) {
+      throw new TypeError("Invalid exposure symbol");
+    }
+    if (!["BUY", "SELL"].includes(side)) throw new TypeError("Invalid exposure side");
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000) {
+      throw new TypeError("Exposure quantity must be a positive safe integer");
+    }
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0 ||
+        !Number.isFinite(maxPortfolioExposure) || maxPortfolioExposure <= 0) {
+      throw new TypeError("Exposure price and portfolio limit must be finite and positive");
+    }
+    const notional = quantity * unitPrice;
+    if (!Number.isFinite(notional) || notional <= 0) {
+      throw new TypeError("Exposure notional is outside the supported numeric range");
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      // Serialize reservations for this portfolio, including concurrent requests
+      // arriving on different API workers. All writers must use this method.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [portfolioId]);
+      const totals = await client.query(
+        "SELECT COALESCE(SUM(reserved_notional), 0)::numeric AS total FROM trade_exposure_reservations WHERE portfolio_id = $1 AND status = 'reserved'",
+        [portfolioId]
+      );
+      const current = Number(totals.rows[0]?.total ?? 0);
+      if (!Number.isFinite(current) || current < 0 || current + notional > maxPortfolioExposure) {
+        const error = new Error("Portfolio exposure limit would be exceeded");
+        error.code = "PORTFOLIO_EXPOSURE_LIMIT";
+        throw error;
+      }
+      const inserted = await client.query(
+        `INSERT INTO trade_exposure_reservations
+          (portfolio_id, idempotency_key, symbol, side, quantity, unit_price, reserved_notional, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'reserved')
+         ON CONFLICT (portfolio_id, idempotency_key) DO NOTHING
+         RETURNING id, portfolio_id, idempotency_key, reserved_notional, status`,
+        [portfolioId, idempotencyKey, symbol, side, quantity, unitPrice, notional]
+      );
+      if (inserted.rowCount !== 1) {
+        const error = new Error("Exposure idempotency key has already been used");
+        error.code = "DUPLICATE_EXPOSURE_RESERVATION";
+        throw error;
+      }
+      await client.query("COMMIT");
+      return inserted.rows[0];
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original failure */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async releasePortfolioExposure(portfolioId, idempotencyKey) {
+    if (typeof portfolioId !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(portfolioId) ||
+        typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+      throw new TypeError("Valid portfolio and idempotency identifiers are required");
+    }
+    const result = await this._pool().query(
+      `UPDATE trade_exposure_reservations
+       SET status = 'released', updated_at = NOW()
+       WHERE portfolio_id = $1 AND idempotency_key = $2 AND status = 'reserved'`,
+      [portfolioId, idempotencyKey]
+    );
+    return result.rowCount === 1;
   }
 
   async close() {
