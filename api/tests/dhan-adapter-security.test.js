@@ -64,13 +64,14 @@ test("Dhan adapter forces sandbox when explicit live gates are absent", async ()
   });
 });
 
-test("Dhan adapter uses live endpoint only when every live gate is present", async () => {
+test("Dhan adapter refuses live order submission even when all live gates are present", async () => {
   await withEnv(liveFlags, async () => {
     const adapter = new DhanAdapter("client", "broker-secret", false);
     assert.equal(adapter.isSandbox, false);
     await withFetch(async (calls) => {
-      await adapter.placeOrder({ securityId: "2885", quantity: 1, side: "BUY", orderType: "LIMIT", price: 100 });
-      assert.equal(calls[0].url, "https://api.dhan.co/v2/orders");
+      const result = await adapter.placeOrder({ securityId: "2885", quantity: 1, side: "BUY", orderType: "LIMIT", price: 100 });
+      assert.equal(result.code, "LIVE_EXECUTION_NOT_RELEASED");
+      assert.equal(calls.length, 0);
     });
   });
 });
@@ -81,7 +82,7 @@ test("Dhan cancellation cannot use live endpoint after live gates are revoked", 
     delete process.env.TRADEMIND_LIVE_TRADING_ACK;
     await withFetch(async (calls) => {
       const result = await adapter.cancelOrder("12345");
-      assert.equal(result.code, "LIVE_TRADING_DISABLED");
+      assert.equal(result.code, "LIVE_EXECUTION_NOT_RELEASED");
       assert.equal(calls.length, 0);
     });
   });
