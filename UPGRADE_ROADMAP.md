@@ -116,3 +116,4 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Removed the Shoonya reconciliation fallback that substituted the local current time when the provider omitted its order timestamp.
 - Broker evidence now fails closed when neither provider timestamp field is present or parseable; a locally generated timestamp can no longer be mistaken for broker-observed evidence.
 - Added a regression test for missing provider timestamps. The broker adapters remain read-only and are not connected to live order submission.
+- Timestamp parsing additionally requires an explicit UTC marker or numeric timezone offset to avoid host-local interpretation of naive date strings.
