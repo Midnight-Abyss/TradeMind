@@ -68,7 +68,7 @@ test("Shoonya client uses its distinct OrderBook form contract and selects exact
         ok: true,
         json: async () => [
           { stat: "Ok", norenordno: "SH-OTHER", tsym: "TCS-EQ", qty: "1", trantype: "S", status: "OPEN" },
-          { stat: "Ok", norenordno: "SH-12345", tsym: "INFY", qty: "2", trantype: "B", status: "COMPLETE" }
+          { stat: "Ok", norenordno: "SH-12345", tsym: "INFY", qty: "2", trantype: "B", status: "COMPLETE", norentm: "2026-12-14T09:20:00.000Z" }
         ]
       };
     }
@@ -161,4 +161,20 @@ test("pending broker state stays unresolved and mismatched orders never reach st
     /does not match/
   );
   assert.equal(calls, 0);
+});
+
+
+test("Shoonya refuses order evidence without a provider timestamp", async () => {
+  const client = new ShoonyaOrderReconciliationClient({
+    accessToken: "shoonya-token-123",
+    userId: "AB1234",
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => [{
+        stat: "Ok", norenordno: "SH-123", tsym: "INFY",
+        qty: "1", trantype: "B", status: "COMPLETE"
+      }]
+    })
+  });
+  await assert.rejects(client.getOrder("SH-123"), /invalid order timestamp/);
 });
