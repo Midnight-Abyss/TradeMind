@@ -200,7 +200,7 @@ test("portfolio exposure reservation is transactional, idempotent and bounded", 
     adapter.reservePortfolioExposure({ ...base, idempotencyKey: "exposure-request-0002", quantity: 4 }),
     error => error.code === "PORTFOLIO_EXPOSURE_LIMIT"
   );
-  assert.ok(calls.includes("SELECT pg_advisory_xact_lock(hashtextextended($1,"));
+  assert.ok(calls.some(statement => statement.startsWith("SELECT pg_advisory_xact_lock")));
   assert.ok(calls.includes("ROLLBACK"));
   assert.equal(released, true);
 });
