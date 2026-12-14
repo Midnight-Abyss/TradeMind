@@ -96,10 +96,10 @@ export class DhanAdapter {
     if (riskError) {
       return { error: riskError, code: "RISK_REJECTED" };
     }
-    if (!this.isSandbox && !liveTradingEnabled()) {
+    if (!this.isSandbox) {
       return {
-        error: 'Live order blocked. Use sandbox by default; explicitly enable live trading and provide the acknowledgement to proceed.',
-        code: 'LIVE_TRADING_DISABLED'
+        error: "Live order submission is not released until durable order intents, exposure reservations and crash-safe reconciliation are production-qualified.",
+        code: "LIVE_EXECUTION_NOT_RELEASED"
       };
     }
     try {
@@ -144,9 +144,10 @@ export class DhanAdapter {
     if (this.isSandbox) {
       return { orderId, status: "SANDBOX_SIMULATED_CANCELLED" };
     }
-    if (!liveTradingEnabled()) {
-      return { error: "Live order cancellation is disabled", code: "LIVE_TRADING_DISABLED" };
-    }
+    return {
+      error: "Live order cancellation is not released until durable order intents, exposure reservations and crash-safe reconciliation are production-qualified.",
+      code: "LIVE_EXECUTION_NOT_RELEASED"
+    };
     if (typeof orderId !== "string" || !/^\d{1,32}$/.test(orderId)) {
       return { error: "Invalid order ID", code: "INVALID_ORDER_ID" };
     }
