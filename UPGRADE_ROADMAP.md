@@ -107,3 +107,5 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Added strict broker order-ID, identity, quantity, side, status and timestamp validation, bounded request timeouts, and evidence binding against persisted order intent fields.
 - Pending broker state remains unresolved; mismatched or malformed evidence cannot reach the durable intent transition.
 - These adapters do not submit, modify or cancel orders. The generic live execution route remains HTTP 503 until submission semantics, durable intent, broker-side reconciliation and exposure accounting are integrated and reviewed.
+
+- Disabled remaining static evolution, news and strategy-list responses. They now return explicit HTTP 503 unavailable states until real state/provider/registry implementations are connected; regression tests assert no fabricated state is returned.
