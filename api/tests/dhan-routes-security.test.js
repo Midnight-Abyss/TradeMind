@@ -144,7 +144,7 @@ test("Dhan live order modification and cancellation stay disabled", async () => 
       const modified = await app.request("/api/dhan/orders/12345", {
         method: "PUT",
         headers: { Authorization: "Bearer app-secret", "Content-Type": "application/json" },
-        body: JSON.stringify({ quantity: 1 })
+        body: JSON.stringify({ quantity: 1, orderType: "LIMIT", price: 100 })
       });
       const cancelled = await app.request("/api/dhan/orders/12345", {
         method: "DELETE",
