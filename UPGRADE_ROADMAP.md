@@ -156,3 +156,10 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Added PostgreSQL storage primitives for portfolio-scoped exposure reservations, using a transaction-scoped advisory lock per portfolio, a bounded notional limit, unique idempotency keys and explicit release.
 - Added tests for transaction rollback, duplicate reservation rejection, and portfolio exposure limit enforcement.
 - This is storage groundwork only. It is not wired into order submission, has no account-to-portfolio authorization mapping yet, and does not account for broker-side fills, open positions, derivatives margin, FX, fees or price slippage. Live execution therefore remains blocked by the shared execution-engine release hold.
+
+
+### Exposure reservation arithmetic refinement
+
+- Reservation unit prices, limits and notional totals now use fixed-point integer arithmetic at eight decimal places before reaching PostgreSQL NUMERIC storage.
+- Inputs with excess fractional precision, exponent notation, non-finite values or out-of-range magnitudes are rejected instead of relying on binary floating-point comparisons.
+- This improves arithmetic correctness but does not resolve missing broker-fill, open-position, derivatives-margin, FX, fees, slippage or account-authorization semantics. The reservation API remains disconnected from order execution; live remains blocked.
