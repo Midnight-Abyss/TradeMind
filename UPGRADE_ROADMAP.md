@@ -97,3 +97,5 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Added a 10-second provider request timeout in the Yahoo Finance connector.
 - Removed fabricated sentiment values and hardcoded buy/sell recommendations from chat responses; the static signal route now returns HTTP 503 until a verified strategy and risk-validation pipeline is connected.
 - This does not establish market-data licensing, uptime, exchange-authoritative accuracy, or real-time delivery. Provider timestamps and outage states remain visible to callers.
+
+- Added Node regression tests for provider timestamp/price derivation, invalid quote rejection and the disabled static signal endpoint.
