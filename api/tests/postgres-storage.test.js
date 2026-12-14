@@ -205,6 +205,41 @@ test("portfolio exposure reservation is transactional, idempotent and bounded", 
   assert.equal(released, true);
 });
 
+
+test("consumed position exposure remains included in the portfolio cap", async () => {
+  const statements = [];
+  const client = {
+    async query(sql, params = []) {
+      statements.push(sql);
+      if (sql === "BEGIN" || sql === "ROLLBACK" || sql === "COMMIT") return { rowCount: 0, rows: [] };
+      if (sql.includes("pg_advisory_xact_lock")) return { rowCount: 1, rows: [] };
+      if (sql.includes("COALESCE(SUM(reserved_notional)")) {
+        return { rowCount: 1, rows: [{ total: "100" }] };
+      }
+      throw new Error("Consumed exposure should block before inserting a new reservation");
+    },
+    release() {}
+  };
+  const adapter = new PostgresTradeAdapter({
+    pool: { async query() { return { rowCount: 0, rows: [] }; }, async connect() { return client; } }
+  });
+  await adapter.init();
+
+  await assert.rejects(
+    adapter.reservePortfolioExposure({
+      portfolioId: "portfolio-consumed",
+      idempotencyKey: "consumed-exposure-request-01",
+      symbol: "TEST",
+      side: "BUY",
+      quantity: 2,
+      unitPrice: 100,
+      maxPortfolioExposure: 250
+    }),
+    error => error.code === "PORTFOLIO_EXPOSURE_LIMIT"
+  );
+  assert.ok(statements.some(sql => sql.includes("status IN ('reserved', 'consumed')")));
+});
+
 test("portfolio exposure reservation validates scope, amount and release identifiers", async () => {
   const client = { async query() { return { rowCount: 0, rows: [{ total: "0" }] }; }, release() {} };
   const pool = { async query() { return { rowCount: 0, rows: [] }; }, async connect() { return client; } };
