@@ -15,7 +15,7 @@ const upstoxOrder = {
     quantity: 2,
     transaction_type: "BUY",
     status: "complete",
-    order_timestamp: "2026-12-14 09:20:00"
+    order_timestamp: "2026-12-14T09:20:00+05:30"
   }
 };
 
@@ -177,4 +177,18 @@ test("Shoonya refuses order evidence without a provider timestamp", async () => 
     })
   });
   await assert.rejects(client.getOrder("SH-123"), /invalid order timestamp/);
+});
+
+
+test("Upstox refuses timezone-ambiguous provider timestamps", async () => {
+  const client = new UpstoxOrderReconciliationClient({
+    accessToken: "server-side-token-123",
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        data: { ...upstoxOrder.data, order_timestamp: "2026-12-14 09:20:00" }
+      })
+    })
+  });
+  await assert.rejects(client.getOrder("UP-12345"), /invalid order timestamp/);
 });
