@@ -117,3 +117,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Broker evidence now fails closed when neither provider timestamp field is present or parseable; a locally generated timestamp can no longer be mistaken for broker-observed evidence.
 - Added a regression test for missing provider timestamps. The broker adapters remain read-only and are not connected to live order submission.
 - Timestamp parsing additionally requires an explicit UTC marker or numeric timezone offset to avoid host-local interpretation of naive date strings.
+
+
+## Implementation update — 2026-12-14 (live execution fail-closed gate)
+
+- The shared risk gate now requires all four explicit live-execution controls: execution enabled, live mode selected, live-trading enablement, and the exact operator acknowledgement.
+- Direct `ExecutionEngine` callers can no longer bypass the server's multi-flag gate merely by supplying a live broker adapter. Sandbox execution remains available.
+- Added regression coverage for default-disabled live orders and explicit live-order configuration. This does not enable trading; the generic HTTP route still returns `503` until broker-specific submission and authoritative reconciliation are implemented.
+- Validation: TradeMind API CI passed on commit `b5491d6f70fdb1bd4bb682daa60733e909cca2bd` (run 49346048354).
