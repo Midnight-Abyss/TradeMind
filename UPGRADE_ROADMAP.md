@@ -141,3 +141,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Read-only live market-data/profile access remains separately governed by the existing route authentication and provider configuration; sandbox order simulation remains available.
 - Regression tests prove that valid live mutation requests return HTTP 503 or a non-submitted adapter result and make zero broker network calls.
 - This is an intentional release hold until durable order intents, portfolio/position exposure reservations, broker-side reconciliation and crash-safe recovery are integrated. The acknowledgement flags alone are not a production authorization boundary.
+
+
+## Implementation update — 2026-12-14 (portfolio-wide live execution hold)
+
+- Added a release-hold check inside the shared `ExecutionEngine`, before any broker mutation. It blocks live adapters even when all four operator enablement/acknowledgement flags are set.
+- This closes the generic execution path that could otherwise pass the risk gate for a bounded live LIMIT order and call an adapter outside the Dhan-specific route/adapter guard.
+- Added a regression test that enables every live flag, supplies an explicitly live adapter and a valid bounded LIMIT order, then verifies zero broker calls and `LIVE_EXECUTION_NOT_RELEASED`.
+- Sandbox execution remains available. Live execution remains disabled until durable account/portfolio-scoped exposure reservations, broker reconciliation and crash recovery are implemented and qualified.
