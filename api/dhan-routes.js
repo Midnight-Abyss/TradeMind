@@ -71,6 +71,17 @@ function getDhanHeaders() {
 }
 
 async function proxyDhan(c, path, options = {}) {
+  const method = String(options.method || "GET").toUpperCase();
+  if (
+    isLiveTradingEnabled() &&
+    ["POST", "PUT", "DELETE"].includes(method)
+  ) {
+    return c.json({
+      error: "Live broker mutations are disabled until durable order intents, exposure reservations and crash-safe reconciliation are production-qualified",
+      code: "LIVE_EXECUTION_NOT_RELEASED"
+    }, 503);
+  }
+
   const { clientId, accessToken } = getDhanCredentials();
   if (!clientId || !accessToken) {
     return c.json({ error: "Dhan broker credentials are not configured server-side" }, 503);
