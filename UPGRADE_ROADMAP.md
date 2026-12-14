@@ -149,3 +149,10 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - This closes the generic execution path that could otherwise pass the risk gate for a bounded live LIMIT order and call an adapter outside the Dhan-specific route/adapter guard.
 - Added a regression test that enables every live flag, supplies an explicitly live adapter and a valid bounded LIMIT order, then verifies zero broker calls and `LIVE_EXECUTION_NOT_RELEASED`.
 - Sandbox execution remains available. Live execution remains disabled until durable account/portfolio-scoped exposure reservations, broker reconciliation and crash recovery are implemented and qualified.
+
+
+## Implementation update — 2026-12-14 (portfolio exposure reservation groundwork)
+
+- Added PostgreSQL storage primitives for portfolio-scoped exposure reservations, using a transaction-scoped advisory lock per portfolio, a bounded notional limit, unique idempotency keys and explicit release.
+- Added tests for transaction rollback, duplicate reservation rejection, and portfolio exposure limit enforcement.
+- This is storage groundwork only. It is not wired into order submission, has no account-to-portfolio authorization mapping yet, and does not account for broker-side fills, open positions, derivatives margin, FX, fees or price slippage. Live execution therefore remains blocked by the shared execution-engine release hold.
