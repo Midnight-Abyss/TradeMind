@@ -110,7 +110,7 @@ test("Dhan order defaults to sandbox and ignores client-supplied broker credenti
   });
 });
 
-test("Dhan live order routing requires all explicit live gates", async () => {
+test("Dhan live order submission stays disabled even when all acknowledgement gates are set", async () => {
   await withEnv({
     TRADEMIND_API_TOKEN: "app-secret",
     DHAN_CLIENT_ID: "server-client",
@@ -123,8 +123,36 @@ test("Dhan live order routing requires all explicit live gates", async () => {
   }, async () => {
     await withFetch(async (calls) => {
       const response = await orderRequest("Bearer app-secret", { ...orderBody, orderType: "LIMIT", price: 100 });
-      assert.equal(response.status, 200);
-      assert.equal(calls[0].url, "https://api.dhan.co/v2/orders");
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).code, "LIVE_EXECUTION_NOT_RELEASED");
+      assert.equal(calls.length, 0);
+    });
+  });
+});
+
+test("Dhan live order modification and cancellation stay disabled", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "app-secret",
+    DHAN_CLIENT_ID: "server-client",
+    DHAN_ACCESS_TOKEN: "server-broker-secret",
+    TRADE_EXECUTION_ENABLED: "true",
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS"
+  }, async () => {
+    await withFetch(async (calls) => {
+      const modified = await app.request("/api/dhan/orders/12345", {
+        method: "PUT",
+        headers: { Authorization: "Bearer app-secret", "Content-Type": "application/json" },
+        body: JSON.stringify({ quantity: 1 })
+      });
+      const cancelled = await app.request("/api/dhan/orders/12345", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer app-secret" }
+      });
+      assert.equal(modified.status, 503);
+      assert.equal(cancelled.status, 503);
+      assert.equal(calls.length, 0);
     });
   });
 });
