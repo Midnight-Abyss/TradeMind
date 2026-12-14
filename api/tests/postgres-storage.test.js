@@ -163,7 +163,7 @@ test("portfolio exposure reservation is transactional, idempotent and bounded", 
       if (sql.includes("INSERT INTO trade_exposure_reservations")) {
         const key = `${params[0]}:${params[1]}`;
         if (reservations.has(key)) return { rowCount: 0, rows: [] };
-        const row = { id: reservations.size + 1, portfolio_id: params[0], idempotency_key: params[1], reserved_notional: String(params[6]), status: "reserved", notional: params[6] };
+        const row = { id: reservations.size + 1, portfolio_id: params[0], idempotency_key: params[1], reserved_notional: String(params[6]), status: "reserved", notional: Number(params[6]) };
         reservations.set(key, row);
         return { rowCount: 1, rows: [row] };
       }
@@ -219,4 +219,39 @@ test("portfolio exposure reservation validates scope, amount and release identif
     TypeError
   );
   await assert.rejects(adapter.releasePortfolioExposure("portfolio-01", "short"), TypeError);
+});
+
+
+test("portfolio exposure arithmetic uses exact eight-place decimal values", async () => {
+  const stored = [];
+  const client = {
+    async query(sql, params = []) {
+      if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rowCount: 0, rows: [] };
+      if (sql.includes("pg_advisory_xact_lock")) return { rowCount: 1, rows: [] };
+      if (sql.includes("COALESCE(SUM(reserved_notional)")) return { rowCount: 1, rows: [{ total: "0.00000000" }] };
+      if (sql.includes("INSERT INTO trade_exposure_reservations")) {
+        stored.push(params);
+        return { rowCount: 1, rows: [{ reserved_notional: params[6], status: "reserved" }] };
+      }
+      throw new Error("Unexpected SQL");
+    },
+    release() {}
+  };
+  const adapter = new PostgresTradeAdapter({ pool: { async query() { return { rowCount: 0, rows: [] }; }, async connect() { return client; } } });
+  await adapter.init();
+  await adapter.reservePortfolioExposure({
+    portfolioId: "portfolio-02", idempotencyKey: "exposure-request-0004",
+    symbol: "TEST", side: "BUY", quantity: 3, unitPrice: "0.00000001",
+    maxPortfolioExposure: "0.00000003"
+  });
+  assert.equal(stored[0][5], "0.00000001");
+  assert.equal(stored[0][6], "0.00000003");
+  await assert.rejects(
+    adapter.reservePortfolioExposure({
+      portfolioId: "portfolio-02", idempotencyKey: "exposure-request-0005",
+      symbol: "TEST", side: "BUY", quantity: 1, unitPrice: "0.000000001",
+      maxPortfolioExposure: "1"
+    }),
+    TypeError
+  );
 });
