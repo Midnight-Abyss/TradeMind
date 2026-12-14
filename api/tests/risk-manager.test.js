@@ -7,6 +7,7 @@ test("risk limits use conservative defaults", () => {
   assert.equal(limits.killSwitch, false);
   assert.equal(limits.maxOrderQuantity, 1);
   assert.equal(limits.maxOrderNotional, 5000);
+  assert.equal(limits.liveExecutionEnabled, false);
 });
 
 test("kill switch blocks sandbox and live order creation", () => {
@@ -28,8 +29,23 @@ test("live execution rejects market orders without a bounded price", () => {
   );
 });
 
+test("live LIMIT orders fail closed without all explicit operator flags", () => {
+  assert.match(
+    validateOrderRisk({ quantity: 1, price: 100, orderType: "LIMIT" }, { live: true }),
+    /explicit mode, enablement and operator acknowledgement/
+  );
+});
+
+
 test("live limit orders are bounded by configured notional", () => {
-  const env = { MAX_ORDER_NOTIONAL: "5000", MAX_ORDER_QTY: "5" };
+  const env = {
+    MAX_ORDER_NOTIONAL: "5000",
+    MAX_ORDER_QTY: "5",
+    TRADE_EXECUTION_ENABLED: "true",
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS"
+  };
   assert.equal(validateOrderRisk({ quantity: 2, price: 2500, orderType: "LIMIT" }, { live: true, env }), null);
   assert.match(
     validateOrderRisk({ quantity: 2, price: 2500.01, orderType: "LIMIT" }, { live: true, env }),
@@ -39,7 +55,14 @@ test("live limit orders are bounded by configured notional", () => {
 
 test("invalid notional configuration blocks live orders instead of raising the limit", () => {
   for (const value of ["-1", "NaN", "Infinity", "0", ""]) {
-    const env = { MAX_ORDER_NOTIONAL: value, MAX_ORDER_QTY: "5" };
+    const env = {
+      MAX_ORDER_NOTIONAL: value,
+      MAX_ORDER_QTY: "5",
+      TRADE_EXECUTION_ENABLED: "true",
+      TRADE_EXECUTION_MODE: "live",
+      TRADEMIND_ENABLE_LIVE_TRADING: "true",
+      TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS"
+    };
     assert.equal(getRiskLimits(env).maxOrderNotional, 0);
     assert.match(
       validateOrderRisk({ quantity: 1, price: 100, orderType: "LIMIT" }, { live: true, env }),
@@ -99,7 +122,7 @@ test("ExecutionEngine does not mutate the caller signal when sizing a position",
     let submitted;
     const result = await engine.execute(
       signal,
-      { placeOrder: async (order) => { submitted = order; return { orderId: "paper-1" }; } },
+      { adapter: { isSandbox: true }, placeOrder: async (order) => { submitted = order; return { orderId: "paper-1" }; } },
       1000
     );
     assert.equal(result.success, true);
@@ -160,7 +183,7 @@ test("ExecutionEngine does not record broker-rejected orders as positions", asyn
   const engine = new ExecutionEngine();
   const result = await engine.execute(
     { symbol: "TEST", action: "BUY", quantity: 1, price: 100, orderType: "LIMIT" },
-    { placeOrder: async () => ({ error: "RISK_REJECTED", code: "RISK_REJECTED" }) },
+    { adapter: { isSandbox: true }, placeOrder: async () => ({ error: "RISK_REJECTED", code: "RISK_REJECTED" }) },
     10000
   );
   assert.equal(result.rejected, true);
