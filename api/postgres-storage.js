@@ -270,7 +270,7 @@ export class PostgresTradeAdapter {
         "SELECT COALESCE(SUM(reserved_notional), 0)::numeric AS total FROM trade_exposure_reservations WHERE portfolio_id = $1 AND status = 'reserved'",
         [portfolioId]
       );
-      const currentUnits = decimalToFixedUnits(String(totals.rows[0]?.total ?? "0"), "Persisted portfolio exposure");
+      const currentUnits = decimalToFixedUnits(String(totals.rows[0]?.total ?? "0"), "Persisted portfolio exposure", { allowZero: true });
       if (currentUnits + notionalUnits > maxExposureUnits) {
         const error = new Error("Portfolio exposure limit would be exceeded");
         error.code = "PORTFOLIO_EXPOSURE_LIMIT";
