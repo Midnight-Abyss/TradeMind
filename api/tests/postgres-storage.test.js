@@ -37,7 +37,10 @@ test("PostgreSQL adapter permits explicit reconciliation of ambiguous order inte
       statements.push({ sql, params });
       if (sql.includes("UPDATE trade_order_intents")) return { rowCount: 1, rows: [] };
       if (sql.includes("SELECT id, idempotency_key")) {
-        return { rowCount: 1, rows: [{ id: params[0], status: "reconciliation_required" }] };
+        return { rowCount: 1, rows: [{
+          id: params[0], status: "reconciliation_required", broker: "upstox",
+          order_data: { symbol: "TEST", action: "BUY", qty: 1, orderType: "LIMIT", price: 100 }
+        }] };
       }
       return { rowCount: 0, rows: [] };
     }
@@ -64,6 +67,45 @@ test("PostgreSQL adapter permits explicit reconciliation of ambiguous order inte
 });
 
 
+
+test("PostgreSQL adapter rejects broker evidence that does not bind to the persisted intent", async () => {
+  const pool = {
+    async query(sql, params = []) {
+      if (sql.includes("CREATE TABLE")) return { rowCount: 0, rows: [] };
+      if (sql.includes("SELECT id, idempotency_key")) return {
+        rowCount: 1,
+        rows: [{
+          id: params[0], status: "created", broker: "upstox",
+          order_data: { symbol: "TEST", action: "BUY", qty: 2, orderType: "LIMIT", price: 50 }
+        }]
+      };
+      if (sql.includes("UPDATE trade_order_intents")) return { rowCount: 1, rows: [] };
+      return { rowCount: 0, rows: [] };
+    }
+  };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+  const base = {
+    broker: "upstox", brokerOrderId: "broker-1", symbol: "TEST",
+    quantity: 2, side: "BUY", observedStatus: "accepted",
+    observedAt: "2026-12-14T10:00:00Z", source: "broker-api"
+  };
+  const invalid = [
+    { ...base, broker: "shoonya" },
+    { ...base, symbol: "OTHER" },
+    { ...base, quantity: 1 },
+    { ...base, side: "SELL" },
+    { ...base, observedStatus: "rejected" },
+    { ...base, source: "operator-note" },
+    { ...base, observedAt: "2026-12-14T10:00:00" }
+  ];
+  for (const evidence of invalid) {
+    await assert.rejects(
+      adapter.resolveOrderIntent("intent-1", "accepted", evidence),
+      /does not match the persisted order intent/
+    );
+  }
+});
 
 test("PostgreSQL adapter rejects malformed order intents before persistence", async () => {
   const pool = {
