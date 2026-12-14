@@ -238,3 +238,8 @@ See [UPGRADE_ROADMAP.md](UPGRADE_ROADMAP.md) for prioritized gaps, implementatio
 - Provider failure or malformed/empty series returns an explicit unavailable state; the API must not fall back to hardcoded sample prices.
 - The static /api/market/signals examples are disabled with HTTP 503 until a verified strategy run and risk-validation pipeline is connected.
 - Sentiment is explicitly unavailable until a timestamped, attributable source is configured. No hardcoded sentiment or sample buy recommendations should be presented as current market intelligence.
+
+
+## Unconfigured intelligence endpoints
+
+Evolution status/run, news, and strategy registry endpoints return HTTP 503 until backed by persisted state, attributable news providers, or a verified strategy registry. The API does not return sample generations, sample headlines, or fabricated strategy performance as live system state.
