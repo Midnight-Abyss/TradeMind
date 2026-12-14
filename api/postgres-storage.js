@@ -163,6 +163,33 @@ export class PostgresTradeAdapter {
     ) {
       throw new TypeError("Authoritative broker reconciliation evidence is required");
     }
+
+    const intent = await this.getOrderIntent(id);
+    if (!intent || !["created", "reconciliation_required"].includes(intent.status)) {
+      throw new Error("Order intent missing or already resolved");
+    }
+    const order = intent.order_data || {};
+    const evidence = authoritativeBrokerResponse;
+    const timestampPattern = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$/;
+    if (
+      evidence.source !== "broker-api" ||
+      evidence.broker !== intent.broker ||
+      typeof evidence.brokerOrderId !== "string" ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(evidence.brokerOrderId) ||
+      typeof evidence.symbol !== "string" ||
+      evidence.symbol.toUpperCase() !== String(order.symbol || "").toUpperCase() ||
+      !Number.isSafeInteger(evidence.quantity) ||
+      evidence.quantity !== Number(order.qty ?? order.quantity) ||
+      !["BUY", "SELL"].includes(evidence.side) ||
+      evidence.side !== String(order.action || order.side || "").toUpperCase() ||
+      evidence.observedStatus !== status ||
+      typeof evidence.observedAt !== "string" ||
+      !timestampPattern.test(evidence.observedAt) ||
+      !Number.isFinite(Date.parse(evidence.observedAt))
+    ) {
+      throw new TypeError("Broker evidence does not match the persisted order intent or trusted provenance contract");
+    }
+
     const result = await this._pool().query(
       `UPDATE trade_order_intents
        SET status = $2, broker_response = $3::jsonb, updated_at = NOW()
