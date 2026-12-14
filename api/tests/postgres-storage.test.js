@@ -59,9 +59,17 @@ test("PostgreSQL adapter permits explicit reconciliation of ambiguous order inte
     adapter.resolveOrderIntent("intent-1", "accepted", {}),
     /Authoritative broker reconciliation evidence/
   );
-  assert.equal(await adapter.resolveOrderIntent(
-    "intent-1", "accepted", { brokerOrderId: "b-1", source: "broker-reconciliation" }
-  ), true);
+  const evidence = {
+    broker: "upstox",
+    brokerOrderId: "b-1",
+    symbol: "TEST",
+    quantity: 1,
+    side: "BUY",
+    observedStatus: "accepted",
+    observedAt: "2026-12-14T10:00:00Z",
+    source: "broker-api"
+  };
+  assert.equal(await adapter.resolveOrderIntent("intent-1", "accepted", evidence), true);
   assert.match(statements.at(-1).sql, /status IN \('created', 'reconciliation_required'\)/);
   assert.equal(statements.at(-1).params[1], "accepted");
 });
