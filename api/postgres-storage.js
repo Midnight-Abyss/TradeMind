@@ -269,7 +269,7 @@ export class PostgresTradeAdapter {
       // arriving on different API workers. All writers must use this method.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [portfolioId]);
       const totals = await client.query(
-        "SELECT COALESCE(SUM(reserved_notional), 0)::numeric AS total FROM trade_exposure_reservations WHERE portfolio_id = $1 AND status = 'reserved'",
+        "SELECT COALESCE(SUM(reserved_notional), 0)::numeric AS total FROM trade_exposure_reservations WHERE portfolio_id = $1 AND status IN ('reserved', 'consumed')",
         [portfolioId]
       );
       const currentUnits = decimalToFixedUnits(String(totals.rows[0]?.total ?? "0"), "Persisted portfolio exposure", { allowZero: true });
