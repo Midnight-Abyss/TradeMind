@@ -125,3 +125,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Direct `ExecutionEngine` callers can no longer bypass the server's multi-flag gate merely by supplying a live broker adapter. Sandbox execution remains available.
 - Added regression coverage for default-disabled live orders and explicit live-order configuration. This does not enable trading; the generic HTTP route still returns `503` until broker-specific submission and authoritative reconciliation are implemented.
 - Validation: TradeMind API CI passed on commit `b5491d6f70fdb1bd4bb682daa60733e909cca2bd` (run 49346048354).
+
+
+## Implementation update — 2026-12-14 (storage-bound broker evidence validation)
+
+- The PostgreSQL adapter now reloads the persisted order intent before accepting a reconciliation transition.
+- Broker evidence must bind to the same broker, order ID format, symbol, quantity, side and terminal status, and must carry the explicit `broker-api` provenance marker plus a timezone-qualified timestamp.
+- Direct adapter callers can no longer resolve an order using an arbitrary non-empty JSON object. The broker-specific route remains read-only and live submission remains disabled.
+- This is validation at the persistence boundary; it does not replace signed broker responses, independent broker-side audit trails or crash-recovery testing.
