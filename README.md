@@ -27,7 +27,7 @@
 ### Core Trading Routes
 | Route | Method | Description |
 |-------|--------|-------------|
-| `/api/market/quotes` | GET | Real-time NSE/BSE quotes |
+| `/api/market/quotes` | GET | Timestamped third-party market snapshot; unavailable when provider data is missing |
 | `/api/market/scanner` | GET | Stock scanner across indices |
 | `/api/backtest/accuracy` | GET | Strategy accuracy backtester |
 | `/api/backtest/llm-accuracy` | GET | LLM-powered signal generator |
@@ -230,3 +230,11 @@ See [UPGRADE_ROADMAP.md](UPGRADE_ROADMAP.md) for prioritized gaps, implementatio
 - The generic `/api/trade/execute` endpoint is disabled for Upstox and Shoonya until broker-specific adapters implement the correct API contract, durable submission semantics, order-book lookup, and authoritative reconciliation. It returns HTTP 503 with `executionSubmitted: false` and sends no broker request.
 - Dhan has a separate authenticated router and adapter with sandbox-by-default behavior and independent live-trading gates. Do not use the generic endpoint for Dhan.
 - A successful API response from a broker is not, by itself, a reconciled fill or settled position. Verify broker-side order state before updating portfolio or exposure records.
+
+
+## Market-data integrity boundary
+
+- Market snapshots use timestamped Yahoo Finance series for NIFTY 50, BANK NIFTY and SENSEX. Provider data may be delayed and is not guaranteed real-time.
+- Provider failure or malformed/empty series returns an explicit unavailable state; the API must not fall back to hardcoded sample prices.
+- The static /api/market/signals examples are disabled with HTTP 503 until a verified strategy run and risk-validation pipeline is connected.
+- Sentiment is explicitly unavailable until a timestamped, attributable source is configured. No hardcoded sentiment or sample buy recommendations should be presented as current market intelligence.
