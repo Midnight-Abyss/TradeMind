@@ -163,3 +163,8 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Reservation unit prices, limits and notional totals now use fixed-point integer arithmetic at eight decimal places before reaching PostgreSQL NUMERIC storage.
 - Inputs with excess fractional precision, exponent notation, non-finite values or out-of-range magnitudes are rejected instead of relying on binary floating-point comparisons.
 - This improves arithmetic correctness but does not resolve missing broker-fill, open-position, derivatives-margin, FX, fees, slippage or account-authorization semantics. The reservation API remains disconnected from order execution; live remains blocked.
+
+## Implementation update — 2026-12-14 (consumed exposure accounting)
+
+- Corrected the portfolio exposure aggregate to include both `reserved` and `consumed` reservations. A reservation that has become an open position must continue counting against the portfolio cap; counting only pending reservations would incorrectly free exposure immediately after order acceptance.
+- Added a regression test that seeds existing consumed exposure and verifies a new reservation is rejected when the combined notional exceeds the cap. Authoritative broker-fill reconciliation, reservation consumption lifecycle wiring and release on verified position closure remain unimplemented; this is a storage-layer invariant fix only.
