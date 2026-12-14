@@ -43,7 +43,7 @@ let marketCache = {
 };
 
 // Fetch third-party market data. Never substitute fabricated prices when the provider fails.
-function latestQuote(data) {
+export function latestQuote(data) {
   if (!data || !Array.isArray(data.close) || !Array.isArray(data.timestamps) || data.close.length === 0) {
     throw new Error('Market data provider returned an empty quote series');
   }
