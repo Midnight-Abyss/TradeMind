@@ -105,6 +105,17 @@ class ExecutionEngine {
     );
     if (initialRiskError) return { rejected: true, reason: initialRiskError };
 
+    // This is a portfolio-wide release hold, not merely a Dhan adapter guard.
+    // Until durable account-scoped exposure reservations and crash-safe broker
+    // reconciliation are qualified, no live adapter may receive a mutation.
+    if (live) {
+      return {
+        rejected: true,
+        reason: "Live execution is disabled until durable exposure reservations and crash-safe broker reconciliation are production-qualified",
+        code: "LIVE_EXECUTION_NOT_RELEASED"
+      };
+    }
+
     if (this.dailyPnL < -capital * this.maxDailyLoss) {
       return { rejected: true, reason: 'Daily loss limit reached' };
     }
