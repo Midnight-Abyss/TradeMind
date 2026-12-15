@@ -5,6 +5,21 @@ export class BrokerReconciliationError extends Error {
   constructor(message) { super(message); this.name = "BrokerReconciliationError"; }
 }
 
+function requireBrokerOrigin(value, expectedOrigin) {
+  let parsed;
+  try { parsed = new URL(value); } catch { throw new TypeError("Invalid broker API origin"); }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.origin !== expectedOrigin ||
+    parsed.username || parsed.password ||
+    (parsed.pathname !== "/" && parsed.pathname !== "") ||
+    parsed.search || parsed.hash
+  ) {
+    throw new TypeError("Broker API origin must match the pinned HTTPS provider origin");
+  }
+  return expectedOrigin;
+}
+
 function requireSafeId(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) throw new TypeError("Invalid broker order ID");
   return value;
@@ -39,7 +54,7 @@ export class UpstoxOrderReconciliationClient {
     if (typeof fetchImpl !== "function") throw new TypeError("A fetch implementation is required");
     this.accessToken = accessToken;
     this.fetchImpl = fetchImpl;
-    this.baseUrl = baseUrl;
+    this.baseUrl = requireBrokerOrigin(baseUrl, "https://api.upstox.com");
   }
   async getOrder(orderId) {
     const safeId = requireSafeId(orderId);
@@ -49,6 +64,7 @@ export class UpstoxOrderReconciliationClient {
     try {
       response = await this.fetchImpl(url, {
         method: "GET",
+        redirect: "error",
         headers: { Authorization: "Bearer " + this.accessToken, Accept: "application/json" },
         signal: AbortSignal.timeout(10000)
       });
@@ -77,7 +93,7 @@ export class ShoonyaOrderReconciliationClient {
     this.accessToken = accessToken;
     this.userId = userId;
     this.fetchImpl = fetchImpl;
-    this.baseUrl = baseUrl;
+    this.baseUrl = requireBrokerOrigin(baseUrl, "https://api.shoonya.com");
   }
   async getOrder(orderId) {
     const safeId = requireSafeId(orderId);
@@ -87,6 +103,7 @@ export class ShoonyaOrderReconciliationClient {
     try {
       response = await this.fetchImpl(url, {
         method: "POST",
+        redirect: "error",
         headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
         body: body.toString(),
         signal: AbortSignal.timeout(10000)
