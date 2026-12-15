@@ -257,6 +257,26 @@ test("portfolio exposure reservation validates scope, amount and release identif
 });
 
 
+test("portfolio exposure cannot be released without order-bound terminal broker evidence", async () => {
+  const statements = [];
+  const pool = {
+    async query(sql) {
+      if (sql.includes("CREATE TABLE")) return { rowCount: 0, rows: [] };
+      statements.push(sql);
+      return { rowCount: 1, rows: [] };
+    }
+  };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+
+  await assert.rejects(
+    adapter.releasePortfolioExposure("portfolio-01", "exposure-request-0006"),
+    /order-intent linkage and terminal broker reconciliation/
+  );
+  assert.equal(statements.length, 0, "no reservation update may occur without terminal evidence");
+});
+
+
 test("portfolio exposure arithmetic uses exact eight-place decimal values", async () => {
   const stored = [];
   const client = {
