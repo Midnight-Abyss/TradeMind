@@ -1,4 +1,4 @@
-"""Atomic, bounded persistence for the offline paper-trading simulator."""
+/** Atomic, bounded persistence for the offline paper-trading simulator. */
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { open, rename, unlink } from "node:fs/promises";
