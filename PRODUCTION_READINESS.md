@@ -10,17 +10,18 @@
 - Public JSON routes enforce bounded streaming request bodies and message validation.
 - Storage fails closed when no persistence adapter is configured; order-intent tests require bounded idempotency keys and preserve uncertain broker outcomes for reconciliation.
 - Market-data provenance tests reject empty/invalid quote series and prevent static sample signals from being returned as live state.
-- The file `api/paper-trading-engine.js` is currently a placeholder, not a completed paper-execution simulator. Unit tests exercise an injected sandbox adapter through the risk engine, but this is not an end-to-end paper-trading environment.
-- Exact-head CI run `49644081550` passed the Node API test suite.
-- Assessed source revision: `1f8de5f0279de63fd1f566708cba4a3922efbcbb`.
+- A deterministic offline paper-execution component now simulates market fills from explicit timestamped quote fixtures. It validates quote provenance/freshness, applies configurable slippage and fees, enforces a notional ceiling, sufficient cash and long-only positions, and supports idempotent replay.
+- Exact-head CI run `49651015990` passed syntax checks and all API security tests, including the new paper-execution scenarios.
+- Assessed source revision: `dfcce31ce47e3291d08f8ceb02c0995b7e8d246a`.
 
 ## Remaining Tier 4 gates
-1. Implement a deterministic paper-trading engine with explicit fill/slippage/fee models and repeatable market-data fixtures before claiming paper-trading validation.
-2. Implement durable account-scoped order intents, idempotency, exposure reservations and crash-safe reconciliation for every broker adapter.
-3. Add broker sandbox integration tests, rate-limit/backoff, request timeouts, response schema validation and credential rotation.
-4. Validate market-data provenance, licensing, timestamp freshness and failure behavior; never infer actionable signals from stale or fabricated data.
-5. Add authentication/authorization and tenant isolation to every non-public route, plus rate limiting, observability and incident response.
-6. Add database backup/restore, migration rollback, supply-chain controls and independent security review.
+1. Persist paper portfolios, positions, orders and trades with restart/recovery semantics; the current simulator is in-memory.
+2. Add deterministic historical replay, limit-order behavior, partial fills, market-hours, liquidity/market-impact and fee-model validation before claiming realistic simulation.
+3. Implement durable account-scoped order intents, idempotency, exposure reservations and crash-safe reconciliation for every broker adapter.
+4. Add broker sandbox integration tests, rate-limit/backoff, request timeouts, response schema validation and credential rotation.
+5. Validate market-data provenance, licensing, timestamp freshness and failure behavior; never infer actionable signals from stale or fabricated data.
+6. Add authentication/authorization and tenant isolation to every non-public route, plus rate limiting, observability and incident response.
+7. Add database backup/restore, migration rollback, supply-chain controls and independent security review.
 
 ## Release boundary
-Live order submission remains intentionally unreleased. Do not enable live-trading flags or configure production broker credentials until the durable intent, exposure and reconciliation gates are independently qualified. Do not describe the current adapter-injected unit tests as an integrated paper-trading product.
+Live order submission remains intentionally unreleased. Do not enable live-trading flags or configure production broker credentials until the durable intent, exposure and reconciliation gates are independently qualified. The offline simulator is not a broker sandbox and its fills are not evidence of achievable market execution.
