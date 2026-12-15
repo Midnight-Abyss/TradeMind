@@ -203,6 +203,7 @@ export class PaperTradingEngine {
     let reconstructedRealizedPnl = 0;
     const reconstructedPositions = new Map();
     const seenOrderIds = new Set();
+    const tradesByOrderId = new Map();
 
     for (let index = 0; index < snapshot.trades.length; index += 1) {
       const trade = snapshot.trades[index];
@@ -225,6 +226,7 @@ export class PaperTradingEngine {
         throw new PaperTradingError("Paper snapshot order and trade records differ", "PAPER_SNAPSHOT_INVALID");
       }
       seenOrderIds.add(trade.orderId);
+      tradesByOrderId.set(trade.orderId, trade);
 
       const current = reconstructedPositions.get(trade.symbol);
       if (trade.side === "BUY") {
@@ -273,11 +275,14 @@ export class PaperTradingEngine {
 
     for (const [key, record] of Object.entries(snapshot.idempotency)) {
       const order = record?.result?.order;
+      const persistedTrade = order?.orderId ? tradesByOrderId.get(order.orderId) : undefined;
       if (!/^[A-Za-z0-9._:-]{16,128}$/.test(key) || !record || typeof record !== "object"
-        || !record.request || !record.result || record.result.status !== "filled"
-        || !order || !seenOrderIds.has(order.orderId)
-        || record.request.symbol !== order.symbol || record.request.side !== order.side
-        || record.request.quantity !== order.quantity) {
+        || !record.request || !record.result || record.result.accepted !== true
+        || record.result.status !== "filled" || !order || !persistedTrade
+        || JSON.stringify(order) !== JSON.stringify(persistedTrade)
+        || record.request.symbol !== persistedTrade.symbol
+        || record.request.side !== persistedTrade.side
+        || record.request.quantity !== persistedTrade.quantity) {
         throw new PaperTradingError("Paper snapshot contains an invalid idempotency record", "PAPER_SNAPSHOT_INVALID");
       }
       paper.idempotency.set(key, structuredClone(record));
