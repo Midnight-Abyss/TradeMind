@@ -329,18 +329,27 @@ export class PostgresTradeAdapter {
       );
       const row = selected.rows[0];
       if (!row) throw new Error("Exposure reservation not found");
+      if (evidence.symbol !== row.symbol || evidence.side !== row.side || evidence.filledQuantity !== row.quantity) {
+        throw new TypeError("Broker fill does not match the reserved symbol, side and full quantity");
+      }
       if (row.status === "consumed") {
         const prior = row.broker_evidence;
-        if (prior && prior.brokerOrderId === evidence.brokerOrderId && prior.observedStatus === evidence.observedStatus) {
+        if (
+          prior &&
+          prior.source === evidence.source &&
+          prior.brokerOrderId === evidence.brokerOrderId &&
+          prior.symbol === evidence.symbol &&
+          prior.side === evidence.side &&
+          prior.filledQuantity === evidence.filledQuantity &&
+          prior.observedStatus === evidence.observedStatus &&
+          prior.observedAt === evidence.observedAt
+        ) {
           await client.query("COMMIT");
           return true;
         }
         throw new Error("Exposure reservation is already consumed with different broker evidence");
       }
       if (row.status !== "reserved") throw new Error("Only active reservations can be consumed");
-      if (evidence.symbol !== row.symbol || evidence.side !== row.side || evidence.filledQuantity !== row.quantity) {
-        throw new TypeError("Broker fill does not match the reserved symbol, side and full quantity");
-      }
       const updated = await client.query(
         "UPDATE trade_exposure_reservations SET status = 'consumed', broker_evidence = $3::jsonb, updated_at = NOW() WHERE portfolio_id = $1 AND idempotency_key = $2 AND status = 'reserved'",
         [portfolioId, idempotencyKey, JSON.stringify(evidence)]
