@@ -20,6 +20,29 @@ function requireBrokerOrigin(value, expectedOrigin) {
   return expectedOrigin;
 }
 
+async function readBoundedProviderJson(response) {
+  if (typeof response?.text === "function") {
+    let body;
+    try { body = await response.text(); } catch {
+      throw new BrokerReconciliationError("Broker returned an unreadable response");
+    }
+    if (typeof body !== "string" || body.length > 65536) {
+      throw new BrokerReconciliationError("Broker response exceeds the 64 KiB limit");
+    }
+    try { return JSON.parse(body); } catch {
+      throw new BrokerReconciliationError("Broker returned malformed JSON");
+    }
+  }
+  // Compatibility for injected test/custom adapters; the platform Fetch API
+  // always provides text(), which is the bounded production path.
+  if (typeof response?.json === "function") {
+    try { return await response.json(); } catch {
+      throw new BrokerReconciliationError("Broker returned malformed JSON");
+    }
+  }
+  throw new BrokerReconciliationError("Broker returned an unreadable response");
+}
+
 function requireSafeId(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) throw new TypeError("Invalid broker order ID");
   return value;
@@ -70,7 +93,7 @@ export class UpstoxOrderReconciliationClient {
       });
     } catch { throw new BrokerReconciliationError("Upstox order lookup failed"); }
     if (!response || !response.ok) throw new BrokerReconciliationError("Upstox order lookup failed");
-    const payload = await response.json().catch(() => null);
+    const payload = await readBoundedProviderJson(response);
     const row = payload?.data;
     if (!row || typeof row !== "object" || row.order_id !== safeId) throw new BrokerReconciliationError("Upstox order response did not match the requested ID");
     const side = String(row.transaction_type || "").toUpperCase();
@@ -111,6 +134,9 @@ export class ShoonyaOrderReconciliationClient {
     } catch { throw new BrokerReconciliationError("Shoonya order lookup failed"); }
     if (!response || !response.ok) throw new BrokerReconciliationError("Shoonya order lookup failed");
     const payload = await response.json().catch(() => null);
+    if (!Array.isArray(payload) || payload.length > 256) {
+      throw new BrokerReconciliationError("Shoonya returned an invalid or oversized order book");
+    }
     if (!Array.isArray(payload)) {
       if (payload?.stat && payload.stat !== "Ok") throw new BrokerReconciliationError("Shoonya order lookup was rejected");
       throw new BrokerReconciliationError("Shoonya returned a malformed order book");
