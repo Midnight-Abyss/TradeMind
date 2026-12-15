@@ -342,3 +342,33 @@ test("portfolio exposure is consumed only by matching authoritative full-fill ev
   assert.ok(statements.some(sql => sql.includes("FOR UPDATE")));
   assert.ok(statements.some(sql => sql.includes("SET status = 'consumed'")));
 });
+
+
+
+test("generic order-intent updates cannot bypass evidence-bound terminal resolution", async () => {
+  const statements = [];
+  const pool = {
+    async query(sql, params = []) {
+      statements.push({ sql, params });
+      if (sql.includes("UPDATE trade_order_intents")) return { rowCount: 1, rows: [] };
+      return { rowCount: 0, rows: [] };
+    }
+  };
+  const adapter = new PostgresTradeAdapter({ pool });
+  await adapter.init();
+
+  await assert.rejects(
+    adapter.updateOrderIntent("intent-1", "accepted", { source: "operator-note" }),
+    /Only reconciliation_required/
+  );
+  await assert.rejects(
+    adapter.updateOrderIntent("intent-1", "rejected", { arbitrary: true }),
+    /Only reconciliation_required/
+  );
+  assert.equal(statements.some(item => item.sql.includes("UPDATE trade_order_intents")), false);
+
+  assert.equal(await adapter.updateOrderIntent("intent-1", "reconciliation_required", {
+    reason: "broker response is pending"
+  }), true);
+  assert.equal(statements.filter(item => item.sql.includes("UPDATE trade_order_intents")).length, 1);
+});
