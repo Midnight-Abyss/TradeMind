@@ -213,3 +213,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Repository-wide code search found the PostgreSQL exposure reservation methods referenced only by their adapter tests and method definitions; no production order-intent or broker workflow calls reservePortfolioExposure, consumePortfolioExposure or releasePortfolioExposure.
 - The reservation ledger is therefore a tested persistence primitive, not an enforced production exposure control. It is not linked to an order-intent ID or broker order lifecycle, and a generic release cannot prove that a corresponding broker order is terminal.
 - Do not describe portfolio exposure as enforced and do not enable live execution on the strength of this primitive. Integration requires a durable order-to-reservation relationship, atomic lifecycle transitions, broker reconciliation for uncertain/open orders, and crash/replay tests. Existing live-mutation release holds remain in force.
+
+
+## Implementation update — 2026-12-15 (order-intent terminal transition guard)
+
+- Closed a persistence-boundary bypass: the generic order-intent update method previously accepted `accepted` and `rejected` with arbitrary response JSON, bypassing the evidence validation in `resolveOrderIntent()`.
+- Generic updates now permit only the nonterminal `reconciliation_required` transition. Accepted/rejected outcomes must pass through the evidence-bound resolver, which reloads the persisted order and validates broker, order ID, symbol, side, quantity, status and timestamp before the conditional terminal update.
+- Added regression coverage proving arbitrary terminal updates are rejected before SQL mutation while the reconciliation-required transition remains available.
+- This protects the storage transition API; it does not authenticate broker responses cryptographically, integrate exposure reservations, or enable live execution.
