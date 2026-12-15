@@ -185,3 +185,24 @@ export class PaperTradingEngine {
     };
   }
 }
+
+
+/**
+ * Replay a bounded, ordered set of explicit offline fixtures.
+ * Each item is { order, quote }; no market-data or broker I/O is performed.
+ */
+export function replayPaperOrders(fixtures, engineOptions = {}) {
+  if (!Array.isArray(fixtures) || fixtures.length > 10000) {
+    throw new PaperTradingError("Replay fixtures must be an array of at most 10,000 entries", "PAPER_REPLAY_INVALID");
+  }
+  const replayEngine = new PaperTradingEngine(engineOptions);
+  const results = [];
+  for (let index = 0; index < fixtures.length; index += 1) {
+    const fixture = fixtures[index];
+    if (!fixture || typeof fixture !== "object" || Array.isArray(fixture)) {
+      throw new PaperTradingError(`Replay fixture ${index} must be an object`, "PAPER_REPLAY_INVALID");
+    }
+    results.push(replayEngine.submitMarketOrder(fixture.order, fixture.quote));
+  }
+  return { schemaVersion: 1, processed: results.length, results, snapshot: replayEngine.snapshot() };
+}
