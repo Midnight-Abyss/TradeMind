@@ -186,3 +186,64 @@ test("generic Upstox/Shoonya route never submits without broker-specific adapter
     }
   });
 });
+
+
+test("chat endpoint rejects malformed JSON without invoking market providers", async () => {
+  await withEnv({}, async () => {
+    const response = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{"
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test("chat endpoint validates message type and length", async () => {
+  await withEnv({}, async () => {
+    const wrongType = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: 42 })
+    });
+    assert.equal(wrongType.status, 400);
+
+    const tooLong = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "x".repeat(4001) })
+    });
+    assert.equal(tooLong.status, 400);
+  });
+});
+
+test("chat endpoint enforces a streaming request-body limit", async () => {
+  await withEnv({}, async () => {
+    const response = await app.request("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "hello", padding: "x".repeat(65 * 1024) })
+    });
+    assert.equal(response.status, 413);
+  });
+});
+
+test("authenticated trade endpoint enforces a streaming request-body limit", async () => {
+  await withEnv({
+    TRADEMIND_API_TOKEN: "test-secret",
+    TRADE_EXECUTION_ENABLED: "true",
+    TRADE_EXECUTION_MODE: "live",
+    TRADEMIND_ENABLE_LIVE_TRADING: "true",
+    TRADEMIND_LIVE_TRADING_ACK: "I_UNDERSTAND_LIVE_ORDERS"
+  }, async () => {
+    const response = await app.request("/api/trade/execute", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer test-secret"
+      },
+      body: JSON.stringify({ padding: "x".repeat(17 * 1024) })
+    });
+    assert.equal(response.status, 413);
+  });
+});
