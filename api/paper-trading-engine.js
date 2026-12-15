@@ -1,3 +1,174 @@
-// TradeMind AI - Paper Trading Engine
-// Real market data from Yahoo Finance + simulated execution
-// Accuracy tracking from 0% → 85% → 93% target
+// Deterministic, offline paper execution. This module never contacts a broker or market-data provider.
+import { randomUUID } from "node:crypto";
+
+export class PaperTradingError extends Error {
+  constructor(message, code = "PAPER_ORDER_INVALID") {
+    super(message);
+    this.name = "PaperTradingError";
+    this.code = code;
+  }
+}
+
+function finitePositive(value, name) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    throw new PaperTradingError(`${name} must be a positive finite number`);
+  }
+}
+
+export class PaperTradingEngine {
+  constructor({
+    initialCash = 100000,
+    feeRate = 0.001,
+    slippageBps = 5,
+    maxOrderNotional = 10000,
+    maxQuoteAgeMs = 30000,
+    clock = () => Date.now(),
+    idFactory = randomUUID
+  } = {}) {
+    finitePositive(initialCash, "initialCash");
+    finitePositive(maxOrderNotional, "maxOrderNotional");
+    if (typeof feeRate !== "number" || !Number.isFinite(feeRate) || feeRate < 0 || feeRate > 0.1) {
+      throw new PaperTradingError("feeRate must be finite and between 0 and 0.1");
+    }
+    if (typeof slippageBps !== "number" || !Number.isFinite(slippageBps) || slippageBps < 0 || slippageBps > 1000) {
+      throw new PaperTradingError("slippageBps must be finite and between 0 and 1000");
+    }
+    if (!Number.isSafeInteger(maxQuoteAgeMs) || maxQuoteAgeMs < 1 || maxQuoteAgeMs > 3600000) {
+      throw new PaperTradingError("maxQuoteAgeMs must be between 1 and 3600000");
+    }
+    if (typeof clock !== "function" || typeof idFactory !== "function") {
+      throw new PaperTradingError("clock and idFactory must be functions");
+    }
+
+    this.initialCash = initialCash;
+    this.cash = initialCash;
+    this.feeRate = feeRate;
+    this.slippageBps = slippageBps;
+    this.maxOrderNotional = maxOrderNotional;
+    this.maxQuoteAgeMs = maxQuoteAgeMs;
+    this.clock = clock;
+    this.idFactory = idFactory;
+    this.positions = new Map();
+    this.orders = [];
+    this.trades = [];
+    this.idempotency = new Map();
+    this.realizedPnl = 0;
+  }
+
+  _validateQuote(symbol, quote) {
+    if (!quote || typeof quote !== "object" || Array.isArray(quote)) {
+      throw new PaperTradingError("A market quote fixture is required", "PAPER_QUOTE_INVALID");
+    }
+    if (quote.symbol !== symbol) {
+      throw new PaperTradingError("Quote symbol does not match the order", "PAPER_QUOTE_MISMATCH");
+    }
+    finitePositive(quote.price, "quote price");
+    if (typeof quote.source !== "string" || !quote.source.trim()) {
+      throw new PaperTradingError("Quote source provenance is required", "PAPER_QUOTE_INVALID");
+    }
+    if (typeof quote.timestamp !== "string" || !Number.isFinite(Date.parse(quote.timestamp))) {
+      throw new PaperTradingError("Quote timestamp must be a valid ISO date string", "PAPER_QUOTE_INVALID");
+    }
+    const observedAt = Date.parse(quote.timestamp);
+    const age = this.clock() - observedAt;
+    if (age < 0 || age > this.maxQuoteAgeMs) {
+      throw new PaperTradingError("Quote is future-dated or stale", "PAPER_QUOTE_STALE");
+    }
+  }
+
+  submitMarketOrder(order, quote) {
+    if (!order || typeof order !== "object" || Array.isArray(order)) {
+      throw new PaperTradingError("Order must be an object");
+    }
+    const symbol = typeof order.symbol === "string" ? order.symbol.trim().toUpperCase() : "";
+    const side = typeof order.side === "string" ? order.side.trim().toUpperCase() : "";
+    const { quantity, idempotencyKey } = order;
+    if (!/^[A-Z0-9][A-Z0-9._-]{0,23}$/.test(symbol)) {
+      throw new PaperTradingError("A valid symbol is required");
+    }
+    if (!["BUY", "SELL"].includes(side)) {
+      throw new PaperTradingError("Only BUY and SELL paper orders are supported");
+    }
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      throw new PaperTradingError("Quantity must be a positive safe integer");
+    }
+    if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+      throw new PaperTradingError("A bounded idempotency key is required");
+    }
+
+    const request = { symbol, side, quantity };
+    const prior = this.idempotency.get(idempotencyKey);
+    if (prior) {
+      if (prior.request.symbol !== symbol || prior.request.side !== side || prior.request.quantity !== quantity) {
+        throw new PaperTradingError("Idempotency key was reused for a different paper order", "PAPER_IDEMPOTENCY_CONFLICT");
+      }
+      return structuredClone(prior.result);
+    }
+
+    this._validateQuote(symbol, quote);
+    const referenceNotional = quote.price * quantity;
+    if (!Number.isFinite(referenceNotional) || referenceNotional > this.maxOrderNotional) {
+      throw new PaperTradingError("Order exceeds the configured paper notional ceiling", "PAPER_RISK_LIMIT");
+    }
+
+    const existing = this.positions.get(symbol);
+    if (side === "SELL" && (!existing || existing.quantity < quantity)) {
+      throw new PaperTradingError("Paper account cannot sell more units than it holds", "PAPER_INSUFFICIENT_POSITION");
+    }
+
+    const slippage = this.slippageBps / 10000;
+    const fillPrice = quote.price * (side === "BUY" ? 1 + slippage : 1 - slippage);
+    const notional = fillPrice * quantity;
+    const fee = notional * this.feeRate;
+    if (![fillPrice, notional, fee].every(Number.isFinite)) {
+      throw new PaperTradingError("Calculated fill is not finite", "PAPER_NUMERIC_ERROR");
+    }
+    if (side === "BUY" && this.cash < notional + fee) {
+      throw new PaperTradingError("Insufficient paper cash", "PAPER_INSUFFICIENT_CASH");
+    }
+
+    const orderId = this.idFactory();
+    const timestamp = new Date(this.clock()).toISOString();
+    const trade = {
+      orderId, symbol, side, quantity,
+      referencePrice: quote.price, fillPrice, notional, fee,
+      quoteSource: quote.source, quoteTimestamp: quote.timestamp, timestamp
+    };
+
+    if (side === "BUY") {
+      this.cash -= notional + fee;
+      const oldQuantity = existing?.quantity ?? 0;
+      const oldCost = (existing?.averageCost ?? 0) * oldQuantity;
+      const newQuantity = oldQuantity + quantity;
+      this.positions.set(symbol, {
+        quantity: newQuantity,
+        averageCost: (oldCost + notional + fee) / newQuantity
+      });
+    } else {
+      this.cash += notional - fee;
+      const realized = (fillPrice - existing.averageCost) * quantity - fee;
+      this.realizedPnl += realized;
+      const remaining = existing.quantity - quantity;
+      if (remaining === 0) this.positions.delete(symbol);
+      else this.positions.set(symbol, { ...existing, quantity: remaining });
+      trade.realizedPnl = realized;
+    }
+
+    const result = { accepted: true, status: "filled", order: { ...trade } };
+    this.orders.push({ ...result.order });
+    this.trades.push({ ...trade });
+    this.idempotency.set(idempotencyKey, { request, result: structuredClone(result) });
+    return result;
+  }
+
+  snapshot() {
+    return {
+      initialCash: this.initialCash,
+      cash: this.cash,
+      realizedPnl: this.realizedPnl,
+      positions: Object.fromEntries([...this.positions.entries()].map(([symbol, value]) => [symbol, { ...value }])),
+      orders: this.orders.map((order) => ({ ...order })),
+      trades: this.trades.map((trade) => ({ ...trade }))
+    };
+  }
+}
