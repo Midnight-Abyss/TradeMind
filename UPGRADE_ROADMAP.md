@@ -176,3 +176,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - The evidence record is persisted with the transition. Repeating the same broker-order/full-fill evidence is idempotent; conflicting evidence and partial fills fail closed.
 - Added regression coverage for mismatch rejection, successful consumption, persisted consumed state and same-evidence replay.
 - This is a storage primitive only. It does not fetch or cryptographically authenticate broker evidence, does not handle partial fills, and is not wired into order submission or position-closure reconciliation. Live execution remains blocked.
+
+
+## Broker reconciliation transport hardening (2026-12-15)
+
+- Pinned Upstox and Shoonya reconciliation clients to their exact HTTPS provider origins; custom hosts, alternate schemes, credentials, paths, query strings, and fragments are rejected before credentials can be sent.
+- Disabled automatic redirects for both read-only reconciliation requests so broker credentials and order lookups cannot be silently redirected.
+- Added regression coverage for hostile origins and redirect policy.
+- This hardens the read-only evidence retrieval boundary; it does not enable order submission, authenticate evidence cryptographically, or qualify live trading.
