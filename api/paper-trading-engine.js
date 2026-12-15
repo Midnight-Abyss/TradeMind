@@ -15,6 +15,9 @@ function finitePositive(value, name) {
   }
 }
 
+const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+const roundPrice = (value) => Math.round((value + Number.EPSILON) * 1e6) / 1e6;
+
 export class PaperTradingEngine {
   constructor({
     initialCash = 100000,
@@ -40,8 +43,8 @@ export class PaperTradingEngine {
       throw new PaperTradingError("clock and idFactory must be functions");
     }
 
-    this.initialCash = initialCash;
-    this.cash = initialCash;
+    this.initialCash = roundMoney(initialCash);
+    this.cash = this.initialCash;
     this.feeRate = feeRate;
     this.slippageBps = slippageBps;
     this.maxOrderNotional = maxOrderNotional;
@@ -59,15 +62,19 @@ export class PaperTradingEngine {
     if (!quote || typeof quote !== "object" || Array.isArray(quote)) {
       throw new PaperTradingError("A market quote fixture is required", "PAPER_QUOTE_INVALID");
     }
-    if (quote.symbol !== symbol) {
+    if (typeof quote.symbol !== "string" || quote.symbol.trim().toUpperCase() !== symbol) {
       throw new PaperTradingError("Quote symbol does not match the order", "PAPER_QUOTE_MISMATCH");
     }
     finitePositive(quote.price, "quote price");
     if (typeof quote.source !== "string" || !quote.source.trim()) {
       throw new PaperTradingError("Quote source provenance is required", "PAPER_QUOTE_INVALID");
     }
-    if (typeof quote.timestamp !== "string" || !Number.isFinite(Date.parse(quote.timestamp))) {
-      throw new PaperTradingError("Quote timestamp must be a valid ISO date string", "PAPER_QUOTE_INVALID");
+    if (
+      typeof quote.timestamp !== "string"
+      || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(quote.timestamp)
+      || !Number.isFinite(Date.parse(quote.timestamp))
+    ) {
+      throw new PaperTradingError("Quote timestamp must be an ISO-8601 date-time with timezone", "PAPER_QUOTE_INVALID");
     }
     const observedAt = Date.parse(quote.timestamp);
     const age = this.clock() - observedAt;
@@ -89,6 +96,9 @@ export class PaperTradingEngine {
     if (!["BUY", "SELL"].includes(side)) {
       throw new PaperTradingError("Only BUY and SELL paper orders are supported");
     }
+    if (order.orderType !== undefined && String(order.orderType).toUpperCase() !== "MARKET") {
+      throw new PaperTradingError("Only MARKET paper orders are implemented");
+    }
     if (!Number.isSafeInteger(quantity) || quantity < 1) {
       throw new PaperTradingError("Quantity must be a positive safe integer");
     }
@@ -106,7 +116,7 @@ export class PaperTradingEngine {
     }
 
     this._validateQuote(symbol, quote);
-    const referenceNotional = quote.price * quantity;
+    const referenceNotional = roundMoney(quote.price * quantity);
     if (!Number.isFinite(referenceNotional) || referenceNotional > this.maxOrderNotional) {
       throw new PaperTradingError("Order exceeds the configured paper notional ceiling", "PAPER_RISK_LIMIT");
     }
@@ -117,11 +127,14 @@ export class PaperTradingEngine {
     }
 
     const slippage = this.slippageBps / 10000;
-    const fillPrice = quote.price * (side === "BUY" ? 1 + slippage : 1 - slippage);
-    const notional = fillPrice * quantity;
-    const fee = notional * this.feeRate;
+    const fillPrice = roundPrice(quote.price * (side === "BUY" ? 1 + slippage : 1 - slippage));
+    const notional = roundMoney(fillPrice * quantity);
+    const fee = roundMoney(notional * this.feeRate);
     if (![fillPrice, notional, fee].every(Number.isFinite)) {
       throw new PaperTradingError("Calculated fill is not finite", "PAPER_NUMERIC_ERROR");
+    }
+    if (notional > this.maxOrderNotional) {
+      throw new PaperTradingError("Slippage-adjusted fill exceeds the paper notional ceiling", "PAPER_RISK_LIMIT");
     }
     if (side === "BUY" && this.cash < notional + fee) {
       throw new PaperTradingError("Insufficient paper cash", "PAPER_INSUFFICIENT_CASH");
@@ -136,17 +149,17 @@ export class PaperTradingEngine {
     };
 
     if (side === "BUY") {
-      this.cash -= notional + fee;
+      this.cash = roundMoney(this.cash - notional - fee);
       const oldQuantity = existing?.quantity ?? 0;
       const oldCost = (existing?.averageCost ?? 0) * oldQuantity;
       const newQuantity = oldQuantity + quantity;
       this.positions.set(symbol, {
         quantity: newQuantity,
-        averageCost: (oldCost + notional + fee) / newQuantity
+        averageCost: roundPrice((oldCost + notional + fee) / newQuantity)
       });
     } else {
-      this.cash += notional - fee;
-      const realized = (fillPrice - existing.averageCost) * quantity - fee;
+      this.cash = roundMoney(this.cash + notional - fee);
+      const realized = roundMoney((fillPrice - existing.averageCost) * quantity - fee);
       this.realizedPnl += realized;
       const remaining = existing.quantity - quantity;
       if (remaining === 0) this.positions.delete(symbol);
