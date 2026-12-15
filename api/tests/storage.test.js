@@ -30,7 +30,7 @@ test("configured adapter is initialized and receives storage operations", async 
   assert.deepEqual(await storage.getPortfolio(), { cash: 0, positions: [] });
   assert.deepEqual(await storage.getPerformance(7), { days: 7, totalTrades: 0 });
   assert.equal(await storage.createOrderIntent({ idempotencyKey: "request-key-123456" }), "intent-1");
-  await storage.updateOrderIntent("intent-1", "accepted", { success: true });
+  await storage.updateOrderIntent("intent-1", "reconciliation_required", { reason: "broker state pending" });
   assert.equal(calls[0], "init");
 });
 
@@ -53,7 +53,7 @@ test("storage validates portfolio, trade, signal and performance inputs", async 
 });
 
 
-test("order intents require a safe idempotency key and valid terminal state", async () => {
+test("order intents require a safe idempotency key and guarded nonterminal update state", async () => {
   const adapter = {
     async init() {},
     async createOrderIntent(intent) { return intent.idempotencyKey; },
@@ -63,4 +63,6 @@ test("order intents require a safe idempotency key and valid terminal state", as
   await storage.init();
   await assert.rejects(storage.createOrderIntent({ idempotencyKey: "short" }), TypeError);
   await assert.rejects(storage.updateOrderIntent("intent-1", "pending"), TypeError);
+  await assert.rejects(storage.updateOrderIntent("intent-1", "accepted", { arbitrary: true }), /Only reconciliation_required/);
+  await assert.rejects(storage.updateOrderIntent("intent-1", "rejected", { arbitrary: true }), /Only reconciliation_required/);
 });
