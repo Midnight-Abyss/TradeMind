@@ -174,14 +174,70 @@ export class PaperTradingEngine {
     return result;
   }
 
+  static fromSnapshot(snapshot, options = {}) {
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) || snapshot.schemaVersion !== 1) {
+      throw new PaperTradingError("Unsupported or malformed paper snapshot", "PAPER_SNAPSHOT_INVALID");
+    }
+    const paper = new PaperTradingEngine({
+      ...options,
+      initialCash: snapshot.initialCash,
+      feeRate: snapshot.feeRate,
+      slippageBps: snapshot.slippageBps,
+      maxOrderNotional: snapshot.maxOrderNotional,
+      maxQuoteAgeMs: snapshot.maxQuoteAgeMs
+    });
+    if (typeof snapshot.cash !== "number" || !Number.isFinite(snapshot.cash) || snapshot.cash < 0
+      || typeof snapshot.realizedPnl !== "number" || !Number.isFinite(snapshot.realizedPnl)
+      || !snapshot.positions || typeof snapshot.positions !== "object" || Array.isArray(snapshot.positions)
+      || !Array.isArray(snapshot.orders) || snapshot.orders.length > 100000
+      || !Array.isArray(snapshot.trades) || snapshot.trades.length > 100000
+      || !snapshot.idempotency || typeof snapshot.idempotency !== "object" || Array.isArray(snapshot.idempotency)) {
+      throw new PaperTradingError("Paper snapshot state is outside validated bounds", "PAPER_SNAPSHOT_INVALID");
+    }
+    if (snapshot.orders.length !== snapshot.trades.length) {
+      throw new PaperTradingError("Paper snapshot order/trade history is inconsistent", "PAPER_SNAPSHOT_INVALID");
+    }
+
+    for (const [symbol, position] of Object.entries(snapshot.positions)) {
+      if (!/^[A-Z0-9][A-Z0-9._-]{0,23}$/.test(symbol) || !position || typeof position !== "object"
+        || !Number.isSafeInteger(position.quantity) || position.quantity < 1
+        || typeof position.averageCost !== "number" || !Number.isFinite(position.averageCost)
+        || position.averageCost <= 0) {
+        throw new PaperTradingError("Paper snapshot contains an invalid position", "PAPER_SNAPSHOT_INVALID");
+      }
+      paper.positions.set(symbol, { quantity: position.quantity, averageCost: position.averageCost });
+    }
+
+    for (const [key, record] of Object.entries(snapshot.idempotency)) {
+      if (!/^[A-Za-z0-9._:-]{16,128}$/.test(key) || !record || typeof record !== "object"
+        || !record.request || !record.result || record.result.status !== "filled"
+        || !record.result.order || typeof record.result.order.orderId !== "string") {
+        throw new PaperTradingError("Paper snapshot contains an invalid idempotency record", "PAPER_SNAPSHOT_INVALID");
+      }
+      paper.idempotency.set(key, structuredClone(record));
+    }
+
+    paper.cash = roundMoney(snapshot.cash);
+    paper.realizedPnl = roundMoney(snapshot.realizedPnl);
+    paper.orders = snapshot.orders.map((order) => structuredClone(order));
+    paper.trades = snapshot.trades.map((trade) => structuredClone(trade));
+    return paper;
+  }
+
   snapshot() {
     return {
+      schemaVersion: 1,
       initialCash: this.initialCash,
       cash: this.cash,
+      feeRate: this.feeRate,
+      slippageBps: this.slippageBps,
+      maxOrderNotional: this.maxOrderNotional,
+      maxQuoteAgeMs: this.maxQuoteAgeMs,
       realizedPnl: this.realizedPnl,
       positions: Object.fromEntries([...this.positions.entries()].map(([symbol, value]) => [symbol, { ...value }])),
       orders: this.orders.map((order) => ({ ...order })),
-      trades: this.trades.map((trade) => ({ ...trade }))
+      trades: this.trades.map((trade) => ({ ...trade })),
+      idempotency: Object.fromEntries([...this.idempotency.entries()].map(([key, record]) => [key, structuredClone(record)]))
     };
   }
 }
