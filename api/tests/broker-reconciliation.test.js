@@ -33,6 +33,7 @@ test("Upstox client fetches a single order using the documented read-only endpoi
   assert.equal(requested.url.pathname, "/v2/order/details");
   assert.equal(requested.url.searchParams.get("order_id"), "UP-12345");
   assert.equal(requested.options.method, "GET");
+  assert.equal(requested.options.redirect, "error");
   assert.equal(requested.options.headers.Authorization, "Bearer server-side-token-123");
   assert.equal(evidence.broker, "upstox");
   assert.equal(evidence.brokerOrderId, "UP-12345");
@@ -77,6 +78,7 @@ test("Shoonya client uses its distinct OrderBook form contract and selects exact
   assert.equal(requested.url.origin, "https://api.shoonya.com");
   assert.equal(requested.url.pathname, "/NorenWClientAPI/OrderBook");
   assert.equal(requested.options.method, "POST");
+  assert.equal(requested.options.redirect, "error");
   assert.equal(requested.options.headers.Authorization, undefined);
   const form = new URLSearchParams(requested.options.body);
   assert.deepEqual(JSON.parse(form.get("jData")), { uid: "AB1234" });
@@ -191,4 +193,25 @@ test("Upstox refuses timezone-ambiguous provider timestamps", async () => {
     })
   });
   await assert.rejects(client.getOrder("UP-12345"), /invalid order timestamp/);
+});
+
+
+test("broker reconciliation clients reject untrusted or non-canonical API origins", () => {
+  assert.throws(() => new UpstoxOrderReconciliationClient({
+    accessToken: "server-side-token-123",
+    baseUrl: "https://attacker.example"
+  }), /pinned HTTPS provider origin/);
+  assert.throws(() => new UpstoxOrderReconciliationClient({
+    accessToken: "server-side-token-123",
+    baseUrl: "https://user:pass@api.upstox.com"
+  }), /pinned HTTPS provider origin/);
+  assert.throws(() => new UpstoxOrderReconciliationClient({
+    accessToken: "server-side-token-123",
+    baseUrl: "http://api.upstox.com"
+  }), /pinned HTTPS provider origin/);
+  assert.throws(() => new ShoonyaOrderReconciliationClient({
+    accessToken: "shoonya-token-123",
+    userId: "AB1234",
+    baseUrl: "https://api.upstox.com"
+  }), /pinned HTTPS provider origin/);
 });
