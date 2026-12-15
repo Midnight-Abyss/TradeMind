@@ -374,13 +374,12 @@ export class PostgresTradeAdapter {
         typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
       throw new TypeError("Valid portfolio and idempotency identifiers are required");
     }
-    const result = await this._pool().query(
-      `UPDATE trade_exposure_reservations
-       SET status = 'released', updated_at = NOW()
-       WHERE portfolio_id = $1 AND idempotency_key = $2 AND status = 'reserved'`,
-      [portfolioId, idempotencyKey]
+    // A generic release can free risk capacity while a broker order is still
+    // open or its terminal state is unknown. Until reservations are bound to
+    // durable order intents and terminal broker evidence, fail closed.
+    throw new Error(
+      "Exposure release is disabled until order-intent linkage and terminal broker reconciliation are implemented"
     );
-    return result.rowCount === 1;
   }
 
   async close() {
