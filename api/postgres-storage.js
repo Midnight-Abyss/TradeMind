@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 
-const TERMINAL_STATES = new Set(["accepted", "rejected", "reconciliation_required"]);
+const INTENT_UPDATE_STATES = new Set(["reconciliation_required"]);
 function decimalToFixedUnits(value, label, { allowZero = false } = {}) {
   const raw = typeof value === "number" && Number.isFinite(value) ? String(value) : value;
   if (typeof raw !== "string" || !/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,8})?$/.test(raw)) {
@@ -167,7 +167,11 @@ export class PostgresTradeAdapter {
   }
 
   async updateOrderIntent(id, status, response = null) {
-    if (!TERMINAL_STATES.has(status)) throw new TypeError("Invalid order intent terminal state");
+    // Terminal accepted/rejected states require resolveOrderIntent(), which
+    // reloads the persisted intent and validates broker evidence before update.
+    if (!INTENT_UPDATE_STATES.has(status)) {
+      throw new TypeError("Only reconciliation_required may use the generic intent update");
+    }
     const result = await this._pool().query(
       `UPDATE trade_order_intents
        SET status = $2, broker_response = $3::jsonb, updated_at = NOW()
