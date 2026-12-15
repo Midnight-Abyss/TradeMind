@@ -76,3 +76,63 @@ test("paper snapshot rejects ledger-inconsistent cash and position tampering", a
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("concurrent atomic writers leave one complete, ledger-valid snapshot", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "rowan-paper-race-"));
+  const path = join(directory, "portfolio.json");
+  try {
+    const left = makeEngine();
+    left.submitMarketOrder(
+      { symbol: "INFY", side: "BUY", quantity: 2, idempotencyKey: "concurrent-left-key-001" },
+      quote(100)
+    );
+    const right = makeEngine();
+    right.submitMarketOrder(
+      { symbol: "INFY", side: "BUY", quantity: 3, idempotencyKey: "concurrent-right-key-001" },
+      quote(120)
+    );
+
+    const [leftWrite, rightWrite] = await Promise.all([
+      savePaperSnapshot(left, path),
+      savePaperSnapshot(right, path)
+    ]);
+    assert.equal(leftWrite.path, rightWrite.path);
+
+    const restored = await loadPaperSnapshot(path, { clock: () => NOW });
+    const actual = restored.snapshot();
+    const leftState = left.snapshot();
+    const rightState = right.snapshot();
+    assert.ok(
+      JSON.stringify(actual) === JSON.stringify(leftState)
+      || JSON.stringify(actual) === JSON.stringify(rightState),
+      "final file must be exactly one complete writer snapshot"
+    );
+    assert.ok(actual.trades.length === 1);
+    assert.ok([2, 3].includes(actual.positions.INFY.quantity));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("concurrent save with oversized state does not replace the last valid snapshot", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "rowan-paper-race-fail-"));
+  const path = join(directory, "portfolio.json");
+  try {
+    const valid = makeEngine();
+    valid.submitMarketOrder(
+      { symbol: "INFY", side: "BUY", quantity: 1, idempotencyKey: "valid-baseline-key-001" },
+      quote(100)
+    );
+    await savePaperSnapshot(valid, path);
+
+    const oversized = makeEngine();
+    oversized.orders = [{ payload: "x".repeat(5 * 1024 * 1024) }];
+    await assert.rejects(savePaperSnapshot(oversized, path), /5 MiB/);
+
+    const restored = await loadPaperSnapshot(path, { clock: () => NOW });
+    assert.deepEqual(restored.snapshot(), valid.snapshot());
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
