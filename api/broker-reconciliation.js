@@ -133,13 +133,13 @@ export class ShoonyaOrderReconciliationClient {
       });
     } catch { throw new BrokerReconciliationError("Shoonya order lookup failed"); }
     if (!response || !response.ok) throw new BrokerReconciliationError("Shoonya order lookup failed");
-    const payload = await response.json().catch(() => null);
-    if (!Array.isArray(payload) || payload.length > 256) {
-      throw new BrokerReconciliationError("Shoonya returned an invalid or oversized order book");
-    }
+    const payload = await readBoundedProviderJson(response);
     if (!Array.isArray(payload)) {
       if (payload?.stat && payload.stat !== "Ok") throw new BrokerReconciliationError("Shoonya order lookup was rejected");
       throw new BrokerReconciliationError("Shoonya returned a malformed order book");
+    }
+    if (payload.length > 256) {
+      throw new BrokerReconciliationError("Shoonya returned an oversized order book");
     }
     const matches = payload.filter((row) => row && row.norenordno === safeId);
     if (matches.length === 0) throw new BrokerReconciliationError("Shoonya order was not found");
