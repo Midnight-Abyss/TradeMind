@@ -8,7 +8,7 @@
 - The generic live execution route refuses to submit orders until broker-specific execution and authoritative reconciliation are qualified.
 - Dhan wrapper methods now reflect implemented adapter capabilities; unsupported option-chain retrieval returns an explicit unavailable response.
 - Public JSON routes now enforce bounded streaming request bodies and message validation.
-- Current branch head: `67e214a246095be6c7897d9e5e7cc63374724bec`.
+- Current branch head: `77e032f87ddbe343b6b1accb385f2baafa6b0f59`.
 
 ## Remaining Tier 4 gates
 1. Implement durable account-scoped order intents, idempotency, exposure reservations and crash-safe reconciliation for every broker adapter.
