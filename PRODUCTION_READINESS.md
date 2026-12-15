@@ -11,7 +11,7 @@
 - Storage fails closed when no persistence adapter is configured; order-intent tests require bounded idempotency keys and preserve uncertain broker outcomes for reconciliation.
 - Market-data provenance tests reject empty/invalid quote series and prevent static sample signals from being returned as live state.
 - A deterministic offline paper-execution component simulates market fills from explicit timestamped quote fixtures. It validates quote provenance/freshness, applies configurable slippage and fees, enforces a notional ceiling, sufficient cash and long-only positions, and supports idempotent order submission.
-- A bounded historical-fixture replay function now replays up to 10,000 explicit `{ order, quote }` records through the same deterministic engine without broker or market-data I/O. New replay regression tests compare independently initialized runs; the new revision is awaiting exact-head CI confirmation.
+- A bounded historical-fixture replay function now replays up to 10,000 explicit `{ order, quote }` records through the same deterministic engine without broker or market-data I/O. New replay regression tests compare independently initialized runs; exact-head CI run `49652722533` passed after the replay implementation and regression tests.
 - Exact-head CI run `49651015990` passed syntax checks and all API security tests, including the new paper-execution scenarios.
 - Assessed source revision: `dfcce31ce47e3291d08f8ceb02c0995b7e8d246a`.
 
