@@ -7,6 +7,19 @@ import {
   reconcileOrderIntent
 } from "../broker-reconciliation.js";
 
+function jsonResponse(value) {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  return {
+    ok: true,
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes);
+        controller.close();
+      }
+    })
+  };
+}
+
 const upstoxOrder = {
   status: "success",
   data: {
@@ -25,7 +38,7 @@ test("Upstox client fetches a single order using the documented read-only endpoi
     accessToken: "server-side-token-123",
     fetchImpl: async (url, options) => {
       requested = { url: new URL(url), options };
-      return { ok: true, json: async () => upstoxOrder };
+      return jsonResponse(upstoxOrder);
     }
   });
   const evidence = await client.getOrder("UP-12345");
@@ -47,7 +60,7 @@ test("Upstox client fetches a single order using the documented read-only endpoi
 test("Upstox client rejects mismatched IDs and malformed provider responses", async () => {
   const client = new UpstoxOrderReconciliationClient({
     accessToken: "server-side-token-123",
-    fetchImpl: async () => ({ ok: true, json: async () => upstoxOrder })
+    fetchImpl: async () => jsonResponse(upstoxOrder)
   });
   await assert.rejects(client.getOrder("UP-99999"), BrokerReconciliationError);
   await assert.rejects(client.getOrder("bad id"), TypeError);
@@ -65,13 +78,10 @@ test("Shoonya client uses its distinct OrderBook form contract and selects exact
     userId: "AB1234",
     fetchImpl: async (url, options) => {
       requested = { url: new URL(url), options };
-      return {
-        ok: true,
-        json: async () => [
-          { stat: "Ok", norenordno: "SH-OTHER", tsym: "TCS-EQ", qty: "1", trantype: "S", status: "OPEN" },
-          { stat: "Ok", norenordno: "SH-12345", tsym: "INFY", qty: "2", trantype: "B", status: "COMPLETE", norentm: "2026-12-14T09:20:00.000Z" }
-        ]
-      };
+      return jsonResponse([
+        { stat: "Ok", norenordno: "SH-OTHER", tsym: "TCS-EQ", qty: "1", trantype: "S", status: "OPEN" },
+        { stat: "Ok", norenordno: "SH-12345", tsym: "INFY", qty: "2", trantype: "B", status: "COMPLETE", norentm: "2026-12-14T09:20:00.000Z" }
+      ]);
     }
   });
   const evidence = await client.getOrder("SH-12345");
@@ -94,7 +104,7 @@ test("Shoonya rejects API errors, missing IDs and duplicate matches", async () =
   const create = (payload) => new ShoonyaOrderReconciliationClient({
     accessToken: "shoonya-token-123",
     userId: "AB1234",
-    fetchImpl: async () => ({ ok: true, json: async () => payload })
+    fetchImpl: async () => jsonResponse(payload)
   });
   await assert.rejects(create({ stat: "Not_Ok" }).getOrder("SH-123"), /rejected/);
   await assert.rejects(create([]).getOrder("SH-123"), /not found/);
@@ -170,13 +180,10 @@ test("Shoonya refuses order evidence without a provider timestamp", async () => 
   const client = new ShoonyaOrderReconciliationClient({
     accessToken: "shoonya-token-123",
     userId: "AB1234",
-    fetchImpl: async () => ({
-      ok: true,
-      json: async () => [{
-        stat: "Ok", norenordno: "SH-123", tsym: "INFY",
-        qty: "1", trantype: "B", status: "COMPLETE"
-      }]
-    })
+    fetchImpl: async () => jsonResponse([{
+      stat: "Ok", norenordno: "SH-123", tsym: "INFY",
+      qty: "1", trantype: "B", status: "COMPLETE"
+    }])
   });
   await assert.rejects(client.getOrder("SH-123"), /invalid order timestamp/);
 });
@@ -185,11 +192,8 @@ test("Shoonya refuses order evidence without a provider timestamp", async () => 
 test("Upstox refuses timezone-ambiguous provider timestamps", async () => {
   const client = new UpstoxOrderReconciliationClient({
     accessToken: "server-side-token-123",
-    fetchImpl: async () => ({
-      ok: true,
-      json: async () => ({
-        data: { ...upstoxOrder.data, order_timestamp: "2026-12-14 09:20:00" }
-      })
+    fetchImpl: async () => jsonResponse({
+      data: { ...upstoxOrder.data, order_timestamp: "2026-12-14 09:20:00" }
     })
   });
   await assert.rejects(client.getOrder("UP-12345"), /invalid order timestamp/);
@@ -217,31 +221,34 @@ test("broker reconciliation clients reject untrusted or non-canonical API origin
 });
 
 
-test("Upstox rejects oversized provider response text before JSON parsing", async () => {
-  let jsonCalled = false;
+test("Upstox cancels an oversized response stream before accumulating it", async () => {
+  let cancelled = false;
   const client = new UpstoxOrderReconciliationClient({
     accessToken: "server-side-token-123",
     fetchImpl: async () => ({
       ok: true,
-      text: async () => " ".repeat(65537),
-      json: async () => { jsonCalled = true; return upstoxOrder; }
+      body: new ReadableStream({
+        pull(controller) {
+          controller.enqueue(new Uint8Array(65537));
+        },
+        cancel() {
+          cancelled = true;
+        }
+      })
     })
   });
   await assert.rejects(client.getOrder("UP-12345"), /64 KiB limit/);
-  assert.equal(jsonCalled, false);
+  assert.equal(cancelled, true);
 });
 
 test("Shoonya rejects an order book with more than 256 records", async () => {
   const client = new ShoonyaOrderReconciliationClient({
     accessToken: "shoonya-token-123",
     userId: "AB1234",
-    fetchImpl: async () => ({
-      ok: true,
-      text: async () => JSON.stringify(Array.from({ length: 257 }, (_, index) => ({
-        stat: "Ok", norenordno: `SH-${index}`, tsym: "INFY", qty: "1", trantype: "B", status: "OPEN",
-        norentm: "2026-12-14T09:20:00.000Z"
-      })))
-    })
+    fetchImpl: async () => jsonResponse(Array.from({ length: 257 }, (_, index) => ({
+      stat: "Ok", norenordno: `SH-${index}`, tsym: "INFY", qty: "1", trantype: "B", status: "OPEN",
+      norentm: "2026-12-14T09:20:00.000Z"
+    })))
   });
   await assert.rejects(client.getOrder("SH-1"), /oversized order book/);
 });
