@@ -290,3 +290,43 @@ test("portfolio exposure arithmetic uses exact eight-place decimal values", asyn
     TypeError
   );
 });
+
+
+test("portfolio exposure is consumed only by matching authoritative full-fill evidence", async () => {
+  const row = { id: 1, symbol: "TEST", quantity: 2, side: "BUY", status: "reserved", broker_evidence: null };
+  const statements = [];
+  const client = {
+    async query(sql, params = []) {
+      statements.push(sql);
+      if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return { rowCount: 0, rows: [] };
+      if (sql.includes("pg_advisory_xact_lock")) return { rowCount: 1, rows: [] };
+      if (sql.includes("SELECT id, symbol, quantity")) return { rowCount: 1, rows: [{ ...row }] };
+      if (sql.includes("UPDATE trade_exposure_reservations")) {
+        row.status = "consumed"; row.broker_evidence = JSON.parse(params[2]);
+        return { rowCount: 1, rows: [] };
+      }
+      throw new Error("Unexpected SQL");
+    },
+    release() {}
+  };
+  const adapter = new PostgresTradeAdapter({ pool: {
+    async query() { return { rowCount: 0, rows: [] }; },
+    async connect() { return client; }
+  } });
+  await adapter.init();
+  const evidence = {
+    source: "broker-api", brokerOrderId: "broker-order-123",
+    symbol: "TEST", side: "BUY", filledQuantity: 2,
+    observedStatus: "filled", observedAt: "2026-12-14T10:00:00Z"
+  };
+  await assert.rejects(
+    adapter.consumePortfolioExposure("portfolio-01", "exposure-request-0001", { ...evidence, filledQuantity: 1 }),
+    /does not match/
+  );
+  assert.equal(row.status, "reserved");
+  assert.equal(await adapter.consumePortfolioExposure("portfolio-01", "exposure-request-0001", evidence), true);
+  assert.equal(row.status, "consumed");
+  assert.equal(await adapter.consumePortfolioExposure("portfolio-01", "exposure-request-0001", evidence), true);
+  assert.ok(statements.some(sql => sql.includes("FOR UPDATE")));
+  assert.ok(statements.some(sql => sql.includes("SET status = 'consumed'")));
+});
