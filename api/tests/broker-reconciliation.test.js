@@ -215,3 +215,33 @@ test("broker reconciliation clients reject untrusted or non-canonical API origin
     baseUrl: "https://api.upstox.com"
   }), /pinned HTTPS provider origin/);
 });
+
+
+test("Upstox rejects oversized provider response text before JSON parsing", async () => {
+  let jsonCalled = false;
+  const client = new UpstoxOrderReconciliationClient({
+    accessToken: "server-side-token-123",
+    fetchImpl: async () => ({
+      ok: true,
+      text: async () => " ".repeat(65537),
+      json: async () => { jsonCalled = true; return upstoxOrder; }
+    })
+  });
+  await assert.rejects(client.getOrder("UP-12345"), /64 KiB limit/);
+  assert.equal(jsonCalled, false);
+});
+
+test("Shoonya rejects an order book with more than 256 records", async () => {
+  const client = new ShoonyaOrderReconciliationClient({
+    accessToken: "shoonya-token-123",
+    userId: "AB1234",
+    fetchImpl: async () => ({
+      ok: true,
+      text: async () => JSON.stringify(Array.from({ length: 257 }, (_, index) => ({
+        stat: "Ok", norenordno: `SH-${index}`, tsym: "INFY", qty: "1", trantype: "B", status: "OPEN",
+        norentm: "2026-12-14T09:20:00.000Z"
+      })))
+    })
+  });
+  await assert.rejects(client.getOrder("SH-1"), /oversized order book/);
+});
