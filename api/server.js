@@ -35,6 +35,63 @@ function isLiveExecutionEnabled() {
     process.env.TRADEMIND_LIVE_TRADING_ACK === 'I_UNDERSTAND_LIVE_ORDERS';
 }
 
+async function readJsonBody(c, maxBytes) {
+  const contentLength = c.req.header('Content-Length');
+  if (contentLength !== undefined) {
+    if (!/^[0-9]+$/.test(contentLength)) {
+      return { ok: false, status: 400, error: 'Invalid Content-Length header' };
+    }
+    if (Number(contentLength) > maxBytes) {
+      return { ok: false, status: 413, error: 'Request body is too large' };
+    }
+  }
+
+  const body = c.req.raw.body;
+  if (!body) return { ok: false, status: 400, error: 'Invalid JSON request body' };
+
+  const reader = body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, status: 413, error: 'Request body is too large' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, status: 400, error: 'Unable to read request body' };
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // The stream may already have been cancelled.
+    }
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid JSON request body' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, status: 400, error: 'JSON request body must be an object' };
+  }
+  return { ok: true, value: parsed };
+}
+
 // Market data cache
 let marketCache = {
   available: false,
@@ -138,8 +195,15 @@ app.get('/api/market/signals', (c) => {
 });
 
 app.post('/api/chat', async (c) => {
-  const { message, context } = await c.req.json();
-  const response = await handleChat(message, context);
+  const parsed = await readJsonBody(c, 64 * 1024);
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error }, parsed.status);
+  }
+  const { message } = parsed.value;
+  if (typeof message !== 'string' || !message.trim() || message.length > 4000) {
+    return c.json({ error: 'message must be a non-empty string of at most 4000 characters' }, 400);
+  }
+  const response = await handleChat(message, null);
   return c.json({ response });
 });
 
@@ -158,10 +222,11 @@ app.post('/api/trade/execute', async (c) => {
     return c.json({ success: false, error: 'Live execution is disabled. Use the paper-trading workflow.' }, 403);
   }
 
-  const body = await c.req.json().catch(() => null);
-  if (!body || typeof body !== 'object') {
-    return c.json({ success: false, error: 'Invalid JSON request body' }, 400);
+  const parsed = await readJsonBody(c, 16 * 1024);
+  if (!parsed.ok) {
+    return c.json({ success: false, error: parsed.error }, parsed.status);
   }
+  const body = parsed.value;
   const { broker, symbol, action, qty, orderType = 'MARKET', price } = body;
   const configuredMaxQty = Number.parseInt(process.env.MAX_ORDER_QTY || '1', 10);
   const maxQty = Number.isFinite(configuredMaxQty) ? Math.min(100, Math.max(1, configuredMaxQty)) : 1;
