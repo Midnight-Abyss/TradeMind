@@ -221,3 +221,10 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Generic updates now permit only the nonterminal `reconciliation_required` transition. Accepted/rejected outcomes must pass through the evidence-bound resolver, which reloads the persisted order and validates broker, order ID, symbol, side, quantity, status and timestamp before the conditional terminal update.
 - Added regression coverage proving arbitrary terminal updates are rejected before SQL mutation while the reconciliation-required transition remains available.
 - This protects the storage transition API; it does not authenticate broker responses cryptographically, integrate exposure reservations, or enable live execution.
+
+
+## Implementation update — 2026-12-15 (fail-closed exposure release)
+
+- Disabled the generic `releasePortfolioExposure` transition. A caller must not free portfolio capacity merely by knowing a reservation key while a broker order may still be open or its terminal state is unknown.
+- Added a regression proving valid identifiers do not reach an `UPDATE` until durable order-intent linkage and terminal broker reconciliation exist.
+- This is an intentional safety hold, not completed exposure lifecycle integration. A future release transition must verify the linked order intent and authoritative terminal broker evidence atomically. Live execution remains blocked.
