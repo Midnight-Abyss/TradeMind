@@ -21,26 +21,49 @@ function requireBrokerOrigin(value, expectedOrigin) {
 }
 
 async function readBoundedProviderJson(response) {
-  if (typeof response?.text === "function") {
-    let body;
-    try { body = await response.text(); } catch {
-      throw new BrokerReconciliationError("Broker returned an unreadable response");
-    }
-    if (typeof body !== "string" || body.length > 65536 || new TextEncoder().encode(body).byteLength > 65536) {
-      throw new BrokerReconciliationError("Broker response exceeds the 64 KiB limit");
-    }
-    try { return JSON.parse(body); } catch {
-      throw new BrokerReconciliationError("Broker returned malformed JSON");
-    }
+  const body = response?.body;
+  if (!body || typeof body.getReader !== "function") {
+    throw new BrokerReconciliationError("Broker returned an unreadable response stream");
   }
-  // Compatibility for injected test/custom adapters; the platform Fetch API
-  // always provides text(), which is the bounded production path.
-  if (typeof response?.json === "function") {
-    try { return await response.json(); } catch {
-      throw new BrokerReconciliationError("Broker returned malformed JSON");
+
+  const reader = body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) {
+        throw new BrokerReconciliationError("Broker returned an invalid response chunk");
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > 65536 || chunks.length >= 1024) {
+        try { await reader.cancel(); } catch {}
+        throw new BrokerReconciliationError("Broker response exceeds the 64 KiB limit");
+      }
+      chunks.push(value);
     }
+  } catch (error) {
+    try { await reader.cancel(); } catch {}
+    if (error instanceof BrokerReconciliationError) throw error;
+    throw new BrokerReconciliationError("Broker returned an unreadable response stream");
   }
-  throw new BrokerReconciliationError("Broker returned an unreadable response");
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new BrokerReconciliationError("Broker returned malformed UTF-8");
+  }
+  try { return JSON.parse(text); } catch {
+    throw new BrokerReconciliationError("Broker returned malformed JSON");
+  }
 }
 
 function requireSafeId(value) {
