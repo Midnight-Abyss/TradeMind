@@ -73,6 +73,7 @@ export class PostgresTradeAdapter {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         UNIQUE (portfolio_id, idempotency_key)
       );
+      ALTER TABLE trade_exposure_reservations ADD COLUMN IF NOT EXISTS broker_evidence JSONB;
       CREATE INDEX IF NOT EXISTS trade_exposure_reservations_active_idx
         ON trade_exposure_reservations (portfolio_id, status);
       CREATE TABLE IF NOT EXISTS trade_order_intents (
@@ -293,6 +294,60 @@ export class PostgresTradeAdapter {
       }
       await client.query("COMMIT");
       return inserted.rows[0];
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original failure */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+
+  async consumePortfolioExposure(portfolioId, idempotencyKey, evidence) {
+    if (typeof portfolioId !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(portfolioId) ||
+        typeof idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
+      throw new TypeError("Valid portfolio and idempotency identifiers are required");
+    }
+    if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) {
+      throw new TypeError("Authoritative full-fill broker evidence is required");
+    }
+    const timestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+    if (evidence.source !== "broker-api" ||
+        typeof evidence.brokerOrderId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(evidence.brokerOrderId) ||
+        evidence.observedStatus !== "filled" ||
+        typeof evidence.observedAt !== "string" || !timestampPattern.test(evidence.observedAt) ||
+        !Number.isFinite(Date.parse(evidence.observedAt))) {
+      throw new TypeError("Broker evidence does not satisfy the full-fill provenance contract");
+    }
+    const client = await this._pool().connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [portfolioId]);
+      const selected = await client.query(
+        "SELECT id, symbol, quantity, side, status, broker_evidence FROM trade_exposure_reservations WHERE portfolio_id = $1 AND idempotency_key = $2 FOR UPDATE",
+        [portfolioId, idempotencyKey]
+      );
+      const row = selected.rows[0];
+      if (!row) throw new Error("Exposure reservation not found");
+      if (row.status === "consumed") {
+        const prior = row.broker_evidence;
+        if (prior && prior.brokerOrderId === evidence.brokerOrderId && prior.observedStatus === evidence.observedStatus) {
+          await client.query("COMMIT");
+          return true;
+        }
+        throw new Error("Exposure reservation is already consumed with different broker evidence");
+      }
+      if (row.status !== "reserved") throw new Error("Only active reservations can be consumed");
+      if (evidence.symbol !== row.symbol || evidence.side !== row.side || evidence.filledQuantity !== row.quantity) {
+        throw new TypeError("Broker fill does not match the reserved symbol, side and full quantity");
+      }
+      const updated = await client.query(
+        "UPDATE trade_exposure_reservations SET status = 'consumed', broker_evidence = $3::jsonb, updated_at = NOW() WHERE portfolio_id = $1 AND idempotency_key = $2 AND status = 'reserved'",
+        [portfolioId, idempotencyKey, JSON.stringify(evidence)]
+      );
+      if (updated.rowCount !== 1) throw new Error("Exposure reservation changed during consumption");
+      await client.query("COMMIT");
+      return true;
     } catch (error) {
       try { await client.query("ROLLBACK"); } catch { /* preserve original failure */ }
       throw error;
