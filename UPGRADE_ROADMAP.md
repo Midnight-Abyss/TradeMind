@@ -192,3 +192,10 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Shoonya order-book responses are additionally limited to 256 records.
 - Regression coverage verifies oversized response text is rejected before the JSON parser fallback is called, and oversized Shoonya order books are rejected.
 - This limits response parsing and memory amplification; it does not authenticate provider evidence cryptographically or enable order submission. Live execution remains blocked.
+
+
+## Implementation update — 2026-12-15 (stream-bounded broker response parsing)
+
+- Replaced post-buffering text/JSON parsing with a Fetch response-body reader that enforces a 64 KiB aggregate byte ceiling while consuming the stream, cancels on overflow, limits chunk count, and rejects malformed UTF-8/JSON.
+- Removed the unbounded `response.json()` compatibility path. Injected broker transports must now provide a readable response stream, matching the production Fetch contract.
+- Added a regression that verifies oversized provider streams are cancelled before additional content is accumulated. This still cannot prevent the HTTP runtime from allocating an individual incoming chunk before the application inspects it.
