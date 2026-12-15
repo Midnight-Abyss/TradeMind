@@ -20,7 +20,10 @@ export class DhanBroker {
   }
 
   async getQuotes(exchange, symbolToken) {
-    return this.adapter.getQuotes(exchange, symbolToken);
+    // The Dhan adapter exposes the singular quote endpoint; keep this
+    // compatibility method as an explicit alias rather than calling a
+    // nonexistent adapter method.
+    return this.adapter.getQuote(exchange, symbolToken);
   }
 
   async getLTP(exchange, symbolToken) {
@@ -62,8 +65,13 @@ export class DhanBroker {
     return this.adapter.getMargin();
   }
 
-  async getOptionChain(exchange, symbolToken, expiry) {
-    return this.adapter.getOptionChain(exchange, symbolToken, expiry);
+  async getOptionChain() {
+    // Do not advertise an adapter capability that is not implemented.
+    return {
+      available: false,
+      error: "OPTION_CHAIN_NOT_IMPLEMENTED",
+      message: "Dhan option-chain retrieval is not implemented by this adapter."
+    };
   }
 
   // Helper: Get NSE token for symbol name
