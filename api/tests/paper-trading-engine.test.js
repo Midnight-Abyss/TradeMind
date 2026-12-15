@@ -130,13 +130,13 @@ test("historical fixture replay is deterministic and performs no external I/O", 
     { order: order("BUY", 2, "paper-replay-buy-000001"), quote: quote(100) },
     { order: order("SELL", 1, "paper-replay-sell-00001"), quote: quote(110) }
   ];
-  const options = {
+  const makeOptions = () => ({
     initialCash: 10000, feeRate: 0.01, slippageBps: 100, maxOrderNotional: 5000,
     maxQuoteAgeMs: 30000, clock: () => NOW,
     idFactory: (() => { let n = 0; return () => `replay-order-${++n}`; })()
-  };
-  const first = replayPaperOrders(fixtures, options);
-  const second = replayPaperOrders(fixtures, options);
+  });
+  const first = replayPaperOrders(fixtures, makeOptions());
+  const second = replayPaperOrders(fixtures, makeOptions());
 
   assert.equal(first.schemaVersion, 1);
   assert.equal(first.processed, 2);
