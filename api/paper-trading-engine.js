@@ -73,7 +73,7 @@ export class PaperTradingEngine {
       typeof quote.timestamp !== "string"
       || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(quote.timestamp)
       || !Number.isFinite(Date.parse(quote.timestamp))
-    ) {{
+    ) {
       throw new PaperTradingError("Quote timestamp must be an ISO-8601 date-time with timezone", "PAPER_QUOTE_INVALID");
     }
     const observedAt = Date.parse(quote.timestamp);
