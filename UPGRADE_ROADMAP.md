@@ -168,3 +168,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 
 - Corrected the portfolio exposure aggregate to include both `reserved` and `consumed` reservations. A reservation that has become an open position must continue counting against the portfolio cap; counting only pending reservations would incorrectly free exposure immediately after order acceptance.
 - Added a regression test that seeds existing consumed exposure and verifies a new reservation is rejected when the combined notional exceeds the cap. Authoritative broker-fill reconciliation, reservation consumption lifecycle wiring and release on verified position closure remain unimplemented; this is a storage-layer invariant fix only.
+
+
+## Implementation update — 2026-12-15 (reservation consumption transition)
+
+- Added a transaction-scoped `consumePortfolioExposure` transition. It serializes on the portfolio advisory lock, locks the reservation row, and only converts an active reservation to consumed when broker-API evidence matches the reserved symbol, side and full quantity.
+- The evidence record is persisted with the transition. Repeating the same broker-order/full-fill evidence is idempotent; conflicting evidence and partial fills fail closed.
+- Added regression coverage for mismatch rejection, successful consumption, persisted consumed state and same-evidence replay.
+- This is a storage primitive only. It does not fetch or cryptographically authenticate broker evidence, does not handle partial fills, and is not wired into order submission or position-closure reconciliation. Live execution remains blocked.
