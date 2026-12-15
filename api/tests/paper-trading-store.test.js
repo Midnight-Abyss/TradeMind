@@ -136,3 +136,28 @@ test("concurrent save with oversized state does not replace the last valid snaps
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("paper snapshot rejects idempotency results that diverge from the canonical trade", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "rowan-paper-idempotency-tamper-"));
+  const path = join(directory, "portfolio.json");
+  const key = "tampered-result-key-0001";
+  try {
+    const paper = makeEngine();
+    paper.submitMarketOrder(
+      { symbol: "INFY", side: "BUY", quantity: 1, idempotencyKey: key },
+      quote(100)
+    );
+    await savePaperSnapshot(paper, path);
+    const { readFile } = await import("node:fs/promises");
+    const snapshot = JSON.parse(await readFile(path, "utf8"));
+    snapshot.idempotency[key].result.order.fillPrice += 1;
+    await writeFile(path, JSON.stringify(snapshot), { mode: 0o600 });
+    await assert.rejects(
+      loadPaperSnapshot(path, { clock: () => NOW }),
+      /invalid idempotency record/
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
