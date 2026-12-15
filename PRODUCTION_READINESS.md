@@ -11,13 +11,14 @@
 - Storage fails closed when no persistence adapter is configured; order-intent tests require bounded idempotency keys and preserve uncertain broker outcomes for reconciliation.
 - Market-data provenance tests reject empty/invalid quote series and prevent static sample signals from being returned as live state.
 - A deterministic offline paper-execution component simulates market fills from explicit timestamped quote fixtures. It validates quote provenance/freshness, applies configurable slippage and fees, enforces a notional ceiling, sufficient cash and long-only positions, and supports idempotent order submission.
-- A bounded historical-fixture replay function now replays up to 10,000 explicit `{ order, quote }` records through the same deterministic engine without broker or market-data I/O. New replay regression tests compare independently initialized runs; exact-head CI run `49652722533` passed after the replay implementation and regression tests.
+- A bounded historical-fixture replay function now replays up to 10,000 explicit `{ order, quote }` records through the same deterministic engine without broker or market-data I/O. Exact-head CI run `49652722533` passed after the replay implementation and regression tests.
+- Versioned paper snapshots now persist configuration, cash, positions, orders, trades and idempotency records. The file store uses a same-directory exclusive temporary file, owner-only permissions, file fsync, atomic rename and POSIX directory fsync; loading rejects oversized, malformed, non-regular and (where supported) symlinked snapshots. Restart/idempotency regression tests have been added; their CI result is pending.
 - Exact-head CI run `49651015990` passed syntax checks and all API security tests, including the new paper-execution scenarios.
 - Assessed source revision: `dfcce31ce47e3291d08f8ceb02c0995b7e8d246a`.
 
 ## Remaining Tier 4 gates
 1. Persist paper portfolios, positions, orders and trades with restart/recovery semantics; the current simulator is in-memory.
-2. Persist paper portfolios, positions, orders, trades and idempotency records with restart/recovery semantics; the current simulator remains in-memory. Validate replay against larger independently curated fixture corpora, then add limit-order behavior, partial fills, market-hours, liquidity/market-impact and fee-model validation before claiming realistic simulation.
+2. Validate replay against larger independently curated fixture corpora, then add limit-order behavior, partial fills, market-hours, liquidity/market-impact and fee-model validation before claiming realistic simulation.
 3. Implement durable account-scoped order intents, idempotency, exposure reservations and crash-safe reconciliation for every broker adapter.
 4. Add broker sandbox integration tests, rate-limit/backoff, request timeouts, response schema validation and credential rotation.
 5. Validate market-data provenance, licensing, timestamp freshness and failure behavior; never infer actionable signals from stale or fabricated data.
