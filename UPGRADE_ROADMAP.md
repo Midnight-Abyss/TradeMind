@@ -207,3 +207,9 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - A successful replay must match the stored evidence source, broker order ID, symbol, side, filled quantity, terminal full-fill status and provider-observed timestamp. Same order ID/status alone is no longer sufficient.
 - Added regression tests for conflicting symbol, quantity and timestamp replays. These are rejected without changing the consumed reservation.
 - This remains a PostgreSQL storage invariant, not broker authentication. The live execution release hold remains in place.
+
+## Implementation audit clarification — 2026-12-15 (exposure lifecycle integration)
+
+- Repository-wide code search found the PostgreSQL exposure reservation methods referenced only by their adapter tests and method definitions; no production order-intent or broker workflow calls reservePortfolioExposure, consumePortfolioExposure or releasePortfolioExposure.
+- The reservation ledger is therefore a tested persistence primitive, not an enforced production exposure control. It is not linked to an order-intent ID or broker order lifecycle, and a generic release cannot prove that a corresponding broker order is terminal.
+- Do not describe portfolio exposure as enforced and do not enable live execution on the strength of this primitive. Integration requires a durable order-to-reservation relationship, atomic lifecycle transitions, broker reconciliation for uncertain/open orders, and crash/replay tests. Existing live-mutation release holds remain in force.
