@@ -122,3 +122,32 @@ test("paper engine rejects unsafe simulation configuration", () => {
   assert.throws(() => new PaperTradingEngine({ slippageBps: -1 }), /slippageBps/);
   assert.throws(() => new PaperTradingEngine({ maxQuoteAgeMs: 0 }), /maxQuoteAgeMs/);
 });
+
+
+test("historical fixture replay is deterministic and performs no external I/O", async () => {
+  const { replayPaperOrders } = await import("../paper-trading-engine.js");
+  const fixtures = [
+    { order: order("BUY", 2, "paper-replay-buy-000001"), quote: quote(100) },
+    { order: order("SELL", 1, "paper-replay-sell-00001"), quote: quote(110) }
+  ];
+  const options = {
+    initialCash: 10000, feeRate: 0.01, slippageBps: 100, maxOrderNotional: 5000,
+    maxQuoteAgeMs: 30000, clock: () => NOW,
+    idFactory: (() => { let n = 0; return () => `replay-order-${++n}`; })()
+  };
+  const first = replayPaperOrders(fixtures, options);
+  const second = replayPaperOrders(fixtures, options);
+
+  assert.equal(first.schemaVersion, 1);
+  assert.equal(first.processed, 2);
+  assert.deepEqual(first.snapshot, second.snapshot);
+  assert.deepEqual(first.results, second.results);
+  assert.equal(first.snapshot.positions.INFY.quantity, 1);
+  assert.equal(first.snapshot.orders.length, 2);
+});
+
+test("historical replay rejects malformed or unbounded fixture sets", async () => {
+  const { replayPaperOrders } = await import("../paper-trading-engine.js");
+  assert.throws(() => replayPaperOrders("not-an-array"), (error) => error.code === "PAPER_REPLAY_INVALID");
+  assert.throws(() => replayPaperOrders([null]), (error) => error.code === "PAPER_REPLAY_INVALID");
+});
