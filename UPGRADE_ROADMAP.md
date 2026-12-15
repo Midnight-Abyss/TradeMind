@@ -199,3 +199,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Replaced post-buffering text/JSON parsing with a Fetch response-body reader that enforces a 64 KiB aggregate byte ceiling while consuming the stream, cancels on overflow, limits chunk count, and rejects malformed UTF-8/JSON.
 - Removed the unbounded `response.json()` compatibility path. Injected broker transports must now provide a readable response stream, matching the production Fetch contract.
 - Added a regression that verifies oversized provider streams are cancelled before additional content is accumulated. This still cannot prevent the HTTP runtime from allocating an individual incoming chunk before the application inspects it.
+
+
+## Implementation update — 2026-12-15 (consumed exposure replay identity)
+
+- Tightened the idempotent consumed-reservation path. It now validates the replay's symbol, side and full filled quantity against the locked reservation before considering a replay.
+- A successful replay must match the stored evidence source, broker order ID, symbol, side, filled quantity, terminal full-fill status and provider-observed timestamp. Same order ID/status alone is no longer sufficient.
+- Added regression tests for conflicting symbol, quantity and timestamp replays. These are rejected without changing the consumed reservation.
+- This remains a PostgreSQL storage invariant, not broker authentication. The live execution release hold remains in place.
