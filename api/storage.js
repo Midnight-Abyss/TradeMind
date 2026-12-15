@@ -77,8 +77,8 @@ export class TradeStorage {
 
   async updateOrderIntent(id, status, response = null) {
     if (typeof id !== "string" || !id) throw new TypeError("Order intent ID is required");
-    if (!["accepted", "rejected", "reconciliation_required"].includes(status)) {
-      throw new TypeError("Invalid order intent status");
+    if (status !== "reconciliation_required") {
+      throw new TypeError("Only reconciliation_required may use the generic intent update");
     }
     return this._operation("updateOrderIntent", [id, status, response]);
   }
