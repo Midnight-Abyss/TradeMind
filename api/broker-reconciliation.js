@@ -26,7 +26,7 @@ async function readBoundedProviderJson(response) {
     try { body = await response.text(); } catch {
       throw new BrokerReconciliationError("Broker returned an unreadable response");
     }
-    if (typeof body !== "string" || body.length > 65536) {
+    if (typeof body !== "string" || body.length > 65536 || new TextEncoder().encode(body).byteLength > 65536) {
       throw new BrokerReconciliationError("Broker response exceeds the 64 KiB limit");
     }
     try { return JSON.parse(body); } catch {
