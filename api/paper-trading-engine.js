@@ -70,7 +70,7 @@ export class PaperTradingEngine {
       throw new PaperTradingError("Quote source provenance is required", "PAPER_QUOTE_INVALID");
     }
     if (
-      typeof quote.timestamp !== "string"
+      || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(quote.timestamp)
       || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(quote.timestamp)
       || !Number.isFinite(Date.parse(quote.timestamp))
     ) {
