@@ -184,3 +184,11 @@ This slice is committed to `main`. CI and regression-test status are tracked in 
 - Disabled automatic redirects for both read-only reconciliation requests so broker credentials and order lookups cannot be silently redirected.
 - Added regression coverage for hostile origins and redirect policy.
 - This hardens the read-only evidence retrieval boundary; it does not enable order submission, authenticate evidence cryptographically, or qualify live trading.
+
+
+## Implementation update — 2026-12-15 (bounded broker reconciliation responses)
+
+- Upstox and Shoonya read-only reconciliation clients now prefer bounded text decoding and reject provider JSON bodies larger than 64 KiB before parsing.
+- Shoonya order-book responses are additionally limited to 256 records.
+- Regression coverage verifies oversized response text is rejected before the JSON parser fallback is called, and oversized Shoonya order books are rejected.
+- This limits response parsing and memory amplification; it does not authenticate provider evidence cryptographically or enable order submission. Live execution remains blocked.
