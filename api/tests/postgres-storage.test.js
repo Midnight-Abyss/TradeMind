@@ -327,6 +327,18 @@ test("portfolio exposure is consumed only by matching authoritative full-fill ev
   assert.equal(await adapter.consumePortfolioExposure("portfolio-01", "exposure-request-0001", evidence), true);
   assert.equal(row.status, "consumed");
   assert.equal(await adapter.consumePortfolioExposure("portfolio-01", "exposure-request-0001", evidence), true);
+  await assert.rejects(
+    adapter.consumePortfolioExposure("portfolio-01", "exposure-request-0001", { ...evidence, symbol: "OTHER" }),
+    /does not match/
+  );
+  await assert.rejects(
+    adapter.consumePortfolioExposure("portfolio-01", "exposure-request-0001", { ...evidence, filledQuantity: 1 }),
+    /does not match/
+  );
+  await assert.rejects(
+    adapter.consumePortfolioExposure("portfolio-01", "exposure-request-0001", { ...evidence, observedAt: "2026-12-14T10:00:01Z" }),
+    /different broker evidence/
+  );
   assert.ok(statements.some(sql => sql.includes("FOR UPDATE")));
   assert.ok(statements.some(sql => sql.includes("SET status = 'consumed'")));
 });
