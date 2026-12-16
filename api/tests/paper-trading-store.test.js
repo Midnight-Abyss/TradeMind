@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, symlink, writeFile, stat } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile, stat, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PaperTradingEngine } from "../paper-trading-engine.js";
@@ -156,6 +156,22 @@ test("paper snapshot rejects idempotency results that diverge from the canonical
     await assert.rejects(
       loadPaperSnapshot(path, { clock: () => NOW }),
       /invalid idempotency record/
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("paper snapshot loader rejects oversized files before parsing", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "rowan-paper-oversized-load-"));
+  const path = join(directory, "oversized.json");
+  try {
+    await writeFile(path, "{}", { mode: 0o600 });
+    await truncate(path, 5 * 1024 * 1024 + 1);
+    await assert.rejects(
+      loadPaperSnapshot(path),
+      /Snapshot file type or size is invalid/
     );
   } finally {
     await rm(directory, { recursive: true, force: true });
