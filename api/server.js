@@ -6,6 +6,7 @@ import { cors } from 'hono/cors';
 import { timingSafeEqual } from 'node:crypto';
 import { validateOrderRisk } from './risk-manager.js';
 import { marketFeed } from './market-data.js';
+import { createPaperTradingApp } from './paper-trading-routes.js';
 
 const app = new Hono();
 const allowedOrigins = new Set(
@@ -282,5 +283,8 @@ app.get('/api/news', (c) => {
 app.get('/api/strategy/list', (c) => {
   return c.json({ available: false, error: 'STRATEGY_REGISTRY_NOT_CONFIGURED' }, 503);
 });
+
+// Offline paper trading only. These routes never reach a broker or live path.
+app.route('/', createPaperTradingApp());
 
 export default app;

@@ -32,7 +32,7 @@ export function isLiveTradingEnabled(env = process.env) {
     env.TRADEMIND_LIVE_TRADING_ACK === LIVE_ACK;
 }
 
-function requireApplicationAuth() {
+export function requireApplicationAuth() {
   return async (c, next) => {
     const expected = process.env.TRADEMIND_API_TOKEN || "";
     const authorization = c.req.header("Authorization") || "";
