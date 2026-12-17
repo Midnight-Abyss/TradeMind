@@ -18,29 +18,60 @@ export async function savePaperSnapshot(engine, filePath) {
     throw new PaperTradingError("Paper snapshot exceeds the 5 MiB persistence limit", "PAPER_SNAPSHOT_TOO_LARGE");
   }
 
-  let file;
-  try {
-    file = await open(temporary, "wx", 0o600);
-    await file.writeFile(bytes);
-    await file.sync();
-    await file.close();
-    file = undefined;
-    await rename(temporary, target);
+  return enqueueWrite(target, async () => {
+    let file;
+    try {
+      file = await open(temporary, "wx", 0o600);
+      await file.writeFile(bytes);
+      await file.sync();
+      await file.close();
+      file = undefined;
+      await renameWithRetry(temporary, target);
 
-    // Persist the directory entry as well as the file contents on POSIX.
-    if (process.platform !== "win32") {
-      const directory = await open(dirname(target), "r");
-      try {
-        await directory.sync();
-      } finally {
-        await directory.close();
+      // Persist the directory entry as well as the file contents on POSIX.
+      if (process.platform !== "win32") {
+        const directory = await open(dirname(target), "r");
+        try {
+          await directory.sync();
+        } finally {
+          await directory.close();
+        }
       }
+      return { path: target, bytes: bytes.length };
+    } catch (error) {
+      if (file) await file.close().catch(() => {});
+      await unlink(temporary).catch(() => {});
+      throw error;
     }
-    return { path: target, bytes: bytes.length };
-  } catch (error) {
-    if (file) await file.close().catch(() => {});
-    await unlink(temporary).catch(() => {});
-    throw error;
+  });
+}
+
+const writeQueues = new Map();
+
+/** Serialize snapshot writes per destination so in-process writers cannot race the rename. */
+function enqueueWrite(target, task) {
+  const previous = writeQueues.get(target) ?? Promise.resolve();
+  const run = previous.then(task, task);
+  const settled = run.then(() => {}, () => {});
+  writeQueues.set(target, settled);
+  settled.then(() => {
+    if (writeQueues.get(target) === settled) writeQueues.delete(target);
+  });
+  return run;
+}
+
+const RENAME_RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+/** Windows can transiently lock the destination (AV, indexers); retry a bounded number of times. */
+async function renameWithRetry(source, destination, attempts = process.platform === "win32" ? 10 : 1) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await rename(source, destination);
+      return;
+    } catch (error) {
+      if (attempt >= attempts || !RENAME_RETRY_CODES.has(error.code)) throw error;
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 10 * attempt));
+    }
   }
 }
 
